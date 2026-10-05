@@ -237,7 +237,15 @@ public class AgentManager : IAsyncDisposable
         }
     }
 
-    public IReadOnlyList<Agent> ListAgents() => _agents.Values.ToList();
+    public IReadOnlyList<Agent> ListAgents() => InCreationOrder(_agents.Values);
+
+    /// <summary>
+    /// Dictionary enumeration is not insertion order once an entry is removed (the freed
+    /// slot is reused by the next add), so a newly spawned agent could take an exited
+    /// agent's place and jump up the sidebar on the next InitialState (SignalR reconnect).
+    /// </summary>
+    public static IReadOnlyList<Agent> InCreationOrder(IEnumerable<Agent> agents)
+        => agents.OrderBy(a => a.CreatedAt).ToList();
     public Agent? GetAgent(string agentId) => _agents.GetValueOrDefault(agentId);
     public async ValueTask DisposeAsync()
     {
