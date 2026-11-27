@@ -146,6 +146,7 @@ public class AgentsController : ControllerBase
         try
         {
             await _manager.MarkIdleAsync(id);
+            await _manager.NotifyFilesChangedAsync(id);
             var agent = _manager.GetAgent(id);
             if (agent is not null)
             {
@@ -259,6 +260,9 @@ public class AgentsController : ControllerBase
     {
         var toolName = body.TryGetProperty("tool_name", out var tn) ? tn.GetString() ?? "" : "";
         object? toolInput = body.TryGetProperty("tool_input", out var ti) ? (object)ti : null;
+
+        // Best-effort: tell the files panel to refresh git status; never block or fail the hook.
+        _ = _manager.NotifyFilesChangedAsync(id);
 
         var (approved, reason) = await _manager.RequestPermissionAsync(id, toolName, toolInput);
         // Return format that Claude Code reads directly from hook stdout

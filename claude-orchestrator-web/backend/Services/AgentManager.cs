@@ -24,6 +24,9 @@ public class AgentManager : IAsyncDisposable
         _conversationHistory = conversationHistory;
     }
 
+    /// <summary>Signals that files in the agent's working tree may have changed (panel refreshes git status).</summary>
+    public Task NotifyFilesChangedAsync(string agentId) => EmitEventAsync(agentId, "files_changed", new { });
+
     public void AddEventListener(Func<string, string, object, Task> listener)
         => _listeners.Add(listener);
 
