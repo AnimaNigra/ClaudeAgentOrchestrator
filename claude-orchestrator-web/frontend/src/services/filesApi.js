@@ -45,8 +45,11 @@ export const filesApi = {
       body: JSON.stringify({ path, content, expectedMtime, force, hasBom, eol }),
     })
     if (res.status === 409) {
-      const body = await res.json()
-      return { conflict: true, currentMtime: body.currentMtime }
+      // Only an mtime conflict carries currentMtime; any other 409 is an I/O error
+      // such as a file locked by another process (the agent changed nothing).
+      const body = await res.json().catch(() => null)
+      if (typeof body?.currentMtime === 'number') return { conflict: true, currentMtime: body.currentMtime }
+      throw new Error(body?.error || `HTTP ${res.status}`)
     }
     if (!res.ok) throw await parseError(res)
     return res.json()

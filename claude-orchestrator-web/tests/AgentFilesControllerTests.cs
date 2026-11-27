@@ -104,6 +104,26 @@ public class AgentFilesControllerTests
     }
 
     [SkippableFact]
+    public async Task Put_ZamcenySoubor_Je409BezCurrentMtime()
+    {
+        // Sdílení odepřeno (soubor drží jiný proces): 409 s chybou, ale bez currentMtime -
+        // frontend podle chybějícího currentMtime pozná, že nejde o konflikt verzí.
+        Skip.IfNot(TestGitRepo.GitAvailable);
+        using var r = new TestGitRepo();
+        r.Write("a.txt", "x");
+        var (c, _) = Make(r.Root);
+        using (new FileStream(Path.Combine(r.Root, "a.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var res = Assert.IsType<ConflictObjectResult>(
+                await c.PutContent("a", new SaveFileRequest("a.txt", "y", null, true, false, "lf")));
+            var body = Json(res.Value);
+            Assert.False(string.IsNullOrEmpty(body.GetProperty("error").GetString()));
+            Assert.False(body.TryGetProperty("currentMtime", out _));
+        }
+        Assert.Equal("x", File.ReadAllText(Path.Combine(r.Root, "a.txt")));
+    }
+
+    [SkippableFact]
     public async Task Put_Uspech_VratiMtime()
     {
         Skip.IfNot(TestGitRepo.GitAvailable);

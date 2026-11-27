@@ -61,6 +61,14 @@ describe('filesApi', () => {
     expect(await filesApi.saveContent('a1', { path: 'x', content: '', eol: '\n' })).toEqual({ conflict: true, currentMtime: 5 })
   })
 
+  it('saveContent - 409 bez currentMtime (zamčený soubor) není konflikt, vyhodí', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(fail(409, { error: 'Soubor používá jiný proces.' }))
+    await expect(filesApi.saveContent('a1', { path: 'x', content: '', eol: '\n' }))
+      .rejects.toThrow('Soubor používá jiný proces.')
+    globalThis.fetch = vi.fn().mockResolvedValue(fail(409, {}))
+    await expect(filesApi.saveContent('a1', { path: 'x', content: '', eol: '\n' })).rejects.toThrow('HTTP 409')
+  })
+
   it('saveContent - ostatní chyby vyhodí', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(fail(400, { error: 'Bad' }))
     await expect(filesApi.saveContent('a1', { path: 'x', content: '', eol: '\n' })).rejects.toThrow(/Bad/)
