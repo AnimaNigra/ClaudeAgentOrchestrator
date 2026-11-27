@@ -21,7 +21,7 @@
         <button
           @click="$emit('close')"
           class="px-4 py-1.5 text-sm text-gray-400 hover:text-white rounded transition-colors"
-        >Cancel</button>
+        >{{ cancelText }}</button>
         <button
           @click="handleConfirm"
           class="px-4 py-1.5 text-sm rounded transition-colors"
@@ -45,6 +45,7 @@ const props = defineProps({
   placeholder: { type: String, default: '' },
   defaultValue: { type: String, default: '' },
   confirmText: { type: String, default: 'OK' },
+  cancelText: { type: String, default: 'Cancel' },
   danger: { type: Boolean, default: false },
   errorMsg: { type: String, default: '' },
 })

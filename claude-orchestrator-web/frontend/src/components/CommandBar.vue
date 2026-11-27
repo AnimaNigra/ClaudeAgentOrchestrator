@@ -10,6 +10,17 @@
       @keydown.up.prevent="historyUp"
       @keydown.down.prevent="historyDown"
     />
+    <PromptDialog
+      :show="!!pendingKill"
+      type="confirm"
+      title="Ukončit agenta"
+      :message="killMessage"
+      confirm-text="Ukončit"
+      cancel-text="Zrušit"
+      danger
+      @close="pendingKill = null"
+      @confirm="confirmKill"
+    />
     <span v-if="statusMsg" class="text-xs" :class="statusClass">{{ statusMsg }}</span>
     <span
       class="text-xs"
@@ -21,8 +32,29 @@
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
 import { useAgentsStore } from '../stores/agents'
+import { useFilesStore } from '../stores/files'
+import PromptDialog from './PromptDialog.vue'
 
 const store = useAgentsStore()
+const filesStore = useFilesStore()
+const pendingKill = ref(null)
+const killMessage = computed(() => {
+  const a = pendingKill.value
+  if (!a) return ''
+  const file = filesStore.byAgent[a.id]?.open?.path
+  return `Agent ${a.name} má neuložené úpravy v ${file ?? 'otevřeném souboru'}. Opravdu ukončit?`
+})
+
+async function doKill(agent) {
+  await store.killAgent(agent.id)
+  showStatus(`Killed: ${agent.name}`)
+}
+
+async function confirmKill() {
+  const agent = pendingKill.value
+  pendingKill.value = null
+  if (agent) await doKill(agent)
+}
 const input = ref('')
 const history = ref([])
 const histIdx = ref(-1)
@@ -79,8 +111,8 @@ async function handleCommand(raw) {
     if (!target) { showStatus('Usage: kill <name|id>', true); return }
     const agent = store.agentList.find(a => a.name === target || a.id === target)
     if (!agent) { showStatus(`Not found: ${target}`, true); return }
-    await store.killAgent(agent.id)
-    showStatus(`Killed: ${agent.name}`)
+    if (filesStore.hasUnsaved(agent.id)) { pendingKill.value = agent; return }
+    await doKill(agent)
 
   } else if (cmd === 'select') {
     const target = parts[1]

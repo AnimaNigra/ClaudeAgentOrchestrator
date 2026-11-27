@@ -36,6 +36,7 @@
       type="confirm"
       :title="confirmTitle"
       confirm-text="Zahodit"
+      cancel-text="Zrušit"
       danger
       @close="pending = null"
       @confirm="confirmDiscard"

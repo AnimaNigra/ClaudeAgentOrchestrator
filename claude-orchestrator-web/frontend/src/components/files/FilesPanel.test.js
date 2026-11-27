@@ -191,7 +191,7 @@ describe('FilesPanel', () => {
     expect(wrapper.text()).toContain('Zahodit neuložené úpravy v a.js?')
     expect(filesApi.getContent).toHaveBeenCalledTimes(1)
 
-    await button('Cancel').trigger('click')
+    await button('Zrušit').trigger('click')
     expect(wrapper.text()).not.toContain('Zahodit neuložené úpravy')
     expect(store().byAgent.a1.open.path).toBe('web/src/a.js')
 

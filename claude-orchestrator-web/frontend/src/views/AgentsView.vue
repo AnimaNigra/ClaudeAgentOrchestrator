@@ -48,15 +48,28 @@
           <!-- Read-back conversation toggle (top-left — clear of search/mic overlays) -->
           <button
             v-if="store.activeAgentId"
-            @click="toggleConversation"
-            :title="showConversation ? 'Skrýt přepis konverzace' : 'Zobrazit přepis konverzace (scrollovatelný, i na touchpadu)'"
+            @click="openPanel('conversation')"
+            :title="showConversation && rightTab === 'conversation' ? 'Skrýt přepis konverzace' : 'Zobrazit přepis konverzace (scrollovatelný, i na touchpadu)'"
             aria-label="Přepnout přepis konverzace"
             class="absolute top-2 left-2 z-20 w-9 h-9 flex items-center justify-center rounded-md border shadow-lg transition-colors"
-            :class="showConversation
+            :class="showConversation && rightTab === 'conversation'
               ? 'bg-blue-600 border-blue-400 text-white hover:bg-blue-700'
               : 'bg-gray-800/85 border-gray-600 text-gray-300 hover:bg-gray-700 hover:border-blue-500'"
           >
             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></svg>
+          </button>
+          <!-- Agent files toggle (below the conversation toggle) -->
+          <button
+            v-if="store.activeAgentId"
+            @click="openPanel('files')"
+            :title="showConversation && rightTab === 'files' ? 'Skrýt soubory agenta' : 'Zobrazit soubory agenta'"
+            aria-label="Přepnout soubory agenta"
+            class="absolute top-12 left-2 z-20 w-9 h-9 flex items-center justify-center rounded-md border shadow-lg transition-colors"
+            :class="showConversation && rightTab === 'files'
+              ? 'bg-blue-600 border-blue-400 text-white hover:bg-blue-700'
+              : 'bg-gray-800/85 border-gray-600 text-gray-300 hover:bg-gray-700 hover:border-blue-500'"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           </button>
         </div>
 
@@ -67,17 +80,50 @@
           @mousedown="startConvResize"
         />
 
-        <!-- Conversation read-back drawer -->
+        <!-- Right drawer: tabs Konverzace | Soubory. The outer div is the flex-row placeholder and
+             always keeps its width, so maximizing the files panel never resizes the terminal
+             (a refit would resize the PTY and make the agent flip to "Running"). Only the inner
+             wrapper changes classes; there is exactly one FilesPanel instance (Monaco must not
+             be re-mounted). -->
         <div
           v-if="showConversation && store.activeAgentId"
           class="flex-shrink-0 h-full overflow-hidden"
           :style="{ width: convWidth + 'px' }"
         >
-          <ConversationDrawer
-            :agent-id="store.activeAgentId"
-            :agent-name="activeAgentName"
-            @close="closeConversation"
-          />
+          <div
+            class="flex flex-col bg-gray-950"
+            :class="filesMaximized && rightTab === 'files' ? 'absolute inset-0 z-30' : 'h-full'"
+          >
+            <div role="tablist" class="flex flex-shrink-0 border-b border-gray-800 border-l bg-gray-900">
+              <button
+                v-for="t in RIGHT_TABS"
+                :key="t.id"
+                role="tab"
+                type="button"
+                :aria-selected="rightTab === t.id"
+                class="px-4 py-1.5 text-xs font-medium border-b-2 transition-colors"
+                :class="rightTab === t.id
+                  ? 'border-blue-500 text-white'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'"
+                @click="setTab(t.id)"
+              >{{ t.label }}</button>
+            </div>
+            <div class="flex-1 min-h-0">
+              <ConversationDrawer
+                v-if="rightTab === 'conversation'"
+                :agent-id="store.activeAgentId"
+                :agent-name="activeAgentName"
+                @close="closeConversation"
+              />
+              <FilesPanel
+                v-else
+                :agent-id="store.activeAgentId"
+                :maximized="filesMaximized"
+                @close="closeConversation"
+                @toggle-maximize="filesMaximized = !filesMaximized"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </main>
@@ -122,6 +168,7 @@ import VoiceDictateButton from '../components/VoiceDictateButton.vue'
 import VoiceDictateDialog from '../components/VoiceDictateDialog.vue'
 import PromptDialog from '../components/PromptDialog.vue'
 import ConversationDrawer from '../components/ConversationDrawer.vue'
+import FilesPanel from '../components/files/FilesPanel.vue'
 
 const store = useAgentsStore()
 const cmdBar = ref(null)
@@ -136,12 +183,32 @@ const activeAgentName = computed(
   () => store.agentList.find(a => a.id === store.activeAgentId)?.name || ''
 )
 
-function toggleConversation() {
-  showConversation.value = !showConversation.value
-  localStorage.setItem('showConversation', showConversation.value ? '1' : '0')
+const RIGHT_TABS = [
+  { id: 'conversation', label: 'Konverzace' },
+  { id: 'files', label: 'Soubory' },
+]
+const rightTab = ref(localStorage.getItem('rightPanelTab') === 'files' ? 'files' : 'conversation')
+const filesMaximized = ref(false)
+
+function setTab(tab) {
+  filesMaximized.value = false
+  rightTab.value = tab
+  localStorage.setItem('rightPanelTab', tab)
+}
+
+// Opens the drawer on `tab`; clicking the toggle of the tab that is already shown closes it.
+function openPanel(tab) {
+  if (showConversation.value && rightTab.value === tab) {
+    closeConversation()
+    return
+  }
+  setTab(tab)
+  showConversation.value = true
+  localStorage.setItem('showConversation', '1')
 }
 
 function closeConversation() {
+  filesMaximized.value = false
   showConversation.value = false
   localStorage.setItem('showConversation', '0')
 }
