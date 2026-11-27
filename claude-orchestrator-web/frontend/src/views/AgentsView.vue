@@ -157,7 +157,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useAgentsStore } from '../stores/agents'
 import AgentCard from '../components/AgentCard.vue'
 import TerminalPanel from '../components/TerminalPanel.vue'
@@ -189,6 +189,11 @@ const RIGHT_TABS = [
 ]
 const rightTab = ref(localStorage.getItem('rightPanelTab') === 'files' ? 'files' : 'conversation')
 const filesMaximized = ref(false)
+
+// A maximized panel covers the terminal, but switching agents focuses the new agent's
+// xterm (TerminalPanel): restore the layout so keystrokes never go to a hidden terminal.
+// Also covers the last agent exiting: the next one doesn't open maximized.
+watch(() => store.activeAgentId, () => { filesMaximized.value = false })
 
 function setTab(tab) {
   filesMaximized.value = false
