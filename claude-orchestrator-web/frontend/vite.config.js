@@ -11,6 +11,8 @@ export default defineConfig({
       workbox: {
         // Don't cache API/SignalR — only static assets
         navigateFallback: 'index.html',
+        // Monaco chunks exceed the 2 MiB default; the PWA is local so precache size is fine
+        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         runtimeCaching: [
           {
             urlPattern: /^https?:\/\/localhost.*\/(api|hubs)\//,
