@@ -51,6 +51,14 @@ async function init() {
   monaco.typescript.typescriptDefaults.setDiagnosticsOptions(off)
   monaco.typescript.javascriptDefaults.setDiagnosticsOptions(off)
 
+  // tsconfig*.json, appsettings*.json and friends are JSONC. The 0.58 defaults flag
+  // comments as errors (`comments: 'error'` overrides `allowComments`), so set both.
+  const json = monaco.json.jsonDefaults
+  json.setDiagnosticsOptions({
+    ...json.diagnosticsOptions,
+    validate: true, allowComments: true, comments: 'ignore', trailingCommas: 'ignore',
+  })
+
   return monaco
 }
 
