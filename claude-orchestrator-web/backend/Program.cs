@@ -163,6 +163,8 @@ var readerHub = app.Services.GetRequiredService<IHubContext<ClaudeOrchestrator.H
 var watcher = app.Services.GetRequiredService<ClaudeOrchestrator.Services.FileWatcherService>();
 watcher.FileChanged += (path, mtime) =>
     readerHub.Clients.All.SendAsync("FileChanged", path, mtime);
+watcher.FileDeleted += path =>
+    readerHub.Clients.All.SendAsync("FileDeleted", path);
 watcher.WatchFailed += path =>
     readerHub.Clients.All.SendAsync("WatchFailed", path);
 

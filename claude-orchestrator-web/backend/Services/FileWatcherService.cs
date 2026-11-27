@@ -5,6 +5,7 @@ namespace ClaudeOrchestrator.Services;
 public class FileWatcherService : IDisposable
 {
     public event Action<string, long>? FileChanged;
+    public event Action<string>? FileDeleted;
     public event Action<string>? WatchFailed;
 
     private readonly ConcurrentDictionary<string, WatchEntry> _entries = new();
@@ -16,6 +17,7 @@ public class FileWatcherService : IDisposable
         public int RefCount;
         public int ConsecutiveFailures;
         public System.Timers.Timer? Debounce;
+        public bool Disposed;
     }
 
     public void Watch(string absolutePath)
@@ -33,13 +35,16 @@ public class FileWatcherService : IDisposable
             var name = Path.GetFileName(normalized);
             var w = new FileSystemWatcher(dir, name)
             {
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
                 EnableRaisingEvents = true
             };
 
             var entry = new WatchEntry { Watcher = w, RefCount = 1 };
 
             w.Changed += (_, __) => OnChanged(normalized, entry);
+            w.Created += (_, __) => OnChanged(normalized, entry);
+            w.Deleted += (_, __) => OnChanged(normalized, entry);
+            w.Renamed += (_, __) => OnChanged(normalized, entry);
             w.Error += (_, e) => OnError(normalized, entry);
 
             _entries[normalized] = entry;
@@ -55,6 +60,7 @@ public class FileWatcherService : IDisposable
             entry.RefCount--;
             if (entry.RefCount <= 0)
             {
+                entry.Disposed = true;
                 entry.Watcher.EnableRaisingEvents = false;
                 entry.Watcher.Dispose();
                 entry.Debounce?.Dispose();
@@ -65,29 +71,42 @@ public class FileWatcherService : IDisposable
 
     private void OnChanged(string path, WatchEntry entry)
     {
-        // Debounce 100ms — editors often write twice in rapid succession.
-        entry.Debounce?.Stop();
-        entry.Debounce?.Dispose();
-        var t = new System.Timers.Timer(100) { AutoReset = false };
-        entry.Debounce = t;
-        t.Elapsed += (_, __) =>
+        // Debounce 100ms — editors often write twice in rapid succession, and an
+        // atomic replace raises Deleted/Created/Renamed almost simultaneously.
+        // Events arrive on thread-pool threads, so the timer swap is serialized.
+        lock (_lock)
         {
-            try
+            if (entry.Disposed) return;
+            entry.Debounce?.Stop();
+            entry.Debounce?.Dispose();
+            var t = new System.Timers.Timer(100) { AutoReset = false };
+            entry.Debounce = t;
+            t.Elapsed += (_, __) => OnDebounced(path, entry);
+            t.Start();
+        }
+    }
+
+    private void OnDebounced(string path, WatchEntry entry)
+    {
+        try
+        {
+            if (!File.Exists(path))
             {
-                if (!File.Exists(path)) return;
-                var mtime = new DateTimeOffset(File.GetLastWriteTimeUtc(path))
-                    .ToUnixTimeMilliseconds();
                 entry.ConsecutiveFailures = 0;
-                FileChanged?.Invoke(path, mtime);
+                FileDeleted?.Invoke(path);
+                return;
             }
-            catch
-            {
-                entry.ConsecutiveFailures++;
-                if (entry.ConsecutiveFailures >= 3)
-                    WatchFailed?.Invoke(path);
-            }
-        };
-        t.Start();
+            var mtime = new DateTimeOffset(File.GetLastWriteTimeUtc(path))
+                .ToUnixTimeMilliseconds();
+            entry.ConsecutiveFailures = 0;
+            FileChanged?.Invoke(path, mtime);
+        }
+        catch
+        {
+            entry.ConsecutiveFailures++;
+            if (entry.ConsecutiveFailures >= 3)
+                WatchFailed?.Invoke(path);
+        }
     }
 
     private void OnError(string path, WatchEntry entry)
@@ -99,11 +118,15 @@ public class FileWatcherService : IDisposable
 
     public void Dispose()
     {
-        foreach (var entry in _entries.Values)
+        lock (_lock)
         {
-            entry.Watcher.Dispose();
-            entry.Debounce?.Dispose();
+            foreach (var entry in _entries.Values)
+            {
+                entry.Disposed = true;
+                entry.Watcher.Dispose();
+                entry.Debounce?.Dispose();
+            }
+            _entries.Clear();
         }
-        _entries.Clear();
     }
 }
