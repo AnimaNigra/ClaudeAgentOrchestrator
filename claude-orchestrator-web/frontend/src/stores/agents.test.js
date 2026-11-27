@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 // Captures the hub callbacks so tests can drive the real event handler.
 const hubHandlers = {}
@@ -19,6 +19,7 @@ vi.mock('@microsoft/signalr', () => ({
 
 import { useAgentsStore } from './agents.js'
 import { useSettingsStore } from './settings.js'
+import { useFilesStore } from './files.js'
 
 // Minimal stand-in for the Web Audio API, which jsdom does not implement.
 // Records the gain the ding is scheduled at.
@@ -184,5 +185,39 @@ describe('agents store — permission queue dings', () => {
     hubHandlers.AgentEvent({ agentId: 'a2', eventType: 'agent_status_changed', data: { status: 'idle' }, agent: null })
     await settled()
     expect(audio.oscillators.length).toBe(2)
+  })
+})
+
+describe('agents store — panel souborů', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('files_changed naplánuje obnovení git stavu agenta', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    const spy = vi.spyOn(useFilesStore(), 'scheduleStatusRefresh').mockImplementation(() => {})
+
+    hubHandlers.AgentEvent({ agentId: 'a1', eventType: 'files_changed', data: null, agent: null })
+
+    expect(spy).toHaveBeenCalledWith('a1')
+  })
+
+  it('zabitý agent po 2 s zapomene i stav souborů', async () => {
+    vi.useFakeTimers()
+    const s = useAgentsStore()
+    await s.connect()
+    s.agents = { a1: { id: 'a1', name: 'one' } }
+    const spy = vi.spyOn(useFilesStore(), 'forgetAgent').mockImplementation(() => {})
+
+    hubHandlers.AgentEvent({ agentId: 'a1', eventType: 'agent_killed', data: null, agent: null })
+    vi.advanceTimersByTime(1999)
+    expect(spy).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+
+    expect(spy).toHaveBeenCalledWith('a1')
+    expect(s.agents.a1).toBeUndefined()
   })
 })

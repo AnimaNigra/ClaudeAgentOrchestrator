@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as signalR from '@microsoft/signalr'
 import { useSettingsStore } from './settings'
+import { useFilesStore } from './files'
 
 export const useAgentsStore = defineStore('agents', () => {
   const agents = ref({})        // id → agent object
@@ -100,12 +101,14 @@ export const useAgentsStore = defineStore('agents', () => {
   const _notifiedIdle = new Set()
 
   // Drops every trace of an agent that exited, including a mute the user
-  // set for it, so the persisted mute list can't grow forever.
+  // set for it, so the persisted mute list can't grow forever, and its files
+  // panel state (watch, Monaco model, unsaved edits).
   function removeAgent(agentId) {
     delete agents.value[agentId]
     delete _ptyBuffers[agentId]
     delete _ptyHandlers[agentId]
     useSettingsStore().forgetAgent(agentId)
+    useFilesStore().forgetAgent(agentId)
     if (activeAgentId.value === agentId)
       activeAgentId.value = Object.keys(agents.value)[0] ?? null
   }
@@ -158,6 +161,8 @@ export const useAgentsStore = defineStore('agents', () => {
           pendingPermissions.value.push(data)
           if (notify) notifyIdle(agents.value[agentId])
         }
+      } else if (eventType === 'files_changed') {
+        useFilesStore().scheduleStatusRefresh(agentId)
       } else if (eventType === 'agent_notification') {
         notifyIdle(agents.value[agentId])
       } else if (eventType === 'agent_usage_updated') {
