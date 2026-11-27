@@ -13,7 +13,7 @@ public sealed class TestGitRepo : IDisposable
     {
         Root = Path.Combine(Path.GetTempPath(), "cao-git-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
-        Git("init -q");
+        Git("init -q -b main");
         Git("config core.autocrlf false");
     }
 
@@ -38,7 +38,7 @@ public sealed class TestGitRepo : IDisposable
     {
         Git("add -A");
         var psi = NewPsi(Root);
-        foreach (var a in new[] { "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", msg })
+        foreach (var a in new[] { "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "commit", "-q", "-m", msg })
             psi.ArgumentList.Add(a);
         Run(psi);
     }

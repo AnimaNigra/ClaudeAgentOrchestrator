@@ -103,8 +103,11 @@ public class GitFilesService
             CreateNoWindow = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        // status/check-ignore nesmí brát index.lock, jinak by rušily git příkazy běžícího agenta
+        psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
 
-        using var proc = Process.Start(psi)!;
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("Nepodařilo se spustit proces git.");
 
         // stdout i stderr se čtou souběžně, aby se proces při velkém výstupu nezablokoval
         var stdoutTask = ReadAllAsync(proc.StandardOutput.BaseStream);
