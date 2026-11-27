@@ -12,6 +12,31 @@ public class LocalFilePathTests : IDisposable
     public LocalFilePathTests() => Directory.CreateDirectory(_dir);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
 
+    private string _root => _dir;
+
+    [Fact] public void ResolveUnderRoot_PrazdnaCesta_JeKoren()
+        => Assert.Equal(Path.GetFullPath(_root), LocalFilePath.ResolveUnderRoot(_root, "").FullPath);
+    [Fact] public void ResolveUnderRoot_LomitkaSeSpoji()
+        => Assert.Equal(Path.Combine(_root, "src", "a.cs"), LocalFilePath.ResolveUnderRoot(_root, "src/a.cs").FullPath);
+    [Fact] public void ResolveUnderRoot_NeexistujiciSouborJeOk()
+        => Assert.True(LocalFilePath.ResolveUnderRoot(_root, "nove/neni.txt").Ok);
+    [Fact] public void ResolveUnderRoot_Traversal()
+        => Assert.Equal(PathError.Traversal, LocalFilePath.ResolveUnderRoot(_root, "src/../../x").Error);
+    [Fact] public void ResolveUnderRoot_AbsolutniCesta()
+        => Assert.Equal(PathError.Invalid, LocalFilePath.ResolveUnderRoot(_root, @"C:\Windows\win.ini").Error);
+    [Fact] public void IsUnderRoot_SourozeneckyPrefixNeprojde()
+    {
+        Assert.False(LocalFilePath.IsUnderRoot(@"C:\x\repo", @"C:\x\repo-wt-x\a"));
+        Assert.True(LocalFilePath.IsUnderRoot(@"C:\x\repo\", @"C:\x\REPO\a"));
+        Assert.True(LocalFilePath.IsUnderRoot(@"C:\x\repo", @"C:\x\repo"));
+    }
+    [Fact] public void ResolveUnderRoot_DiskovRelativniCesta()
+        => Assert.Equal(PathError.Invalid, LocalFilePath.ResolveUnderRoot(_root, "C:foo").Error);
+    [Fact] public void ResolveUnderRoot_ZacinaLomitkem()
+        => Assert.Equal(PathError.Invalid, LocalFilePath.ResolveUnderRoot(_root, "/repo-wt-x/a").Error);
+    [Fact] public void ResolveUnderRoot_VelikostPismenKoreneNevadi()
+        => Assert.True(LocalFilePath.ResolveUnderRoot(_root.ToUpperInvariant(), "a.txt").Ok);
+
     private string Write(string name, string content = "x")
     {
         var p = Path.Combine(_dir, name);

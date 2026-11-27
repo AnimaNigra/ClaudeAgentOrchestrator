@@ -28,6 +28,53 @@ public static class LocalFilePath
     private static readonly char[] Separators =
         { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
 
+    /// <summary>
+    /// Přeloží relativní cestu pod daný kořen. Existenci nekontroluje.
+    /// Prázdná/null cesta = kořen sám. Přijímá `/` i `\`.
+    /// </summary>
+    public static LocalFilePathResult ResolveUnderRoot(string root, string? relative)
+    {
+        string rootFull;
+        try { rootFull = Path.GetFullPath(root).TrimEnd(Separators); }
+        catch (Exception ex)
+        {
+            return new LocalFilePathResult("", PathError.Invalid, $"Neplatný kořen: {ex.Message}");
+        }
+
+        if (string.IsNullOrEmpty(relative))
+            return new LocalFilePathResult(rootFull, PathError.None, null);
+
+        // Odmítá i `C:foo` a vstup začínající lomítkem (kořen aktuálního disku).
+        if (Path.IsPathRooted(relative) || relative[0] == '/' || relative[0] == '\\')
+            return new LocalFilePathResult("", PathError.Invalid, "Cesta musí být relativní.");
+
+        foreach (var segment in relative.Split(Separators))
+            if (segment == "..")
+                return new LocalFilePathResult("", PathError.Traversal,
+                    "Cesta nesmí obsahovat segment '..'.");
+
+        string full;
+        try { full = Path.GetFullPath(Path.Combine(rootFull, relative)); }
+        catch (Exception ex)
+        {
+            return new LocalFilePathResult("", PathError.Invalid, $"Neplatná cesta: {ex.Message}");
+        }
+
+        if (!IsUnderRoot(rootFull, full))
+            return new LocalFilePathResult("", PathError.Invalid, "Cesta leží mimo kořenový adresář.");
+
+        return new LocalFilePathResult(full, PathError.None, null);
+    }
+
+    /// <summary>Pojistka obsahu: <paramref name="fullPath"/> je kořen sám nebo leží pod ním.</summary>
+    internal static bool IsUnderRoot(string root, string fullPath)
+    {
+        var r = Path.GetFullPath(root).TrimEnd(Separators);
+        var f = Path.GetFullPath(fullPath);
+        return f.Equals(r, StringComparison.OrdinalIgnoreCase)
+            || f.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static LocalFilePathResult Validate(
         string? input,
         IReadOnlyCollection<string> allowedExtensions,
