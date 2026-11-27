@@ -36,7 +36,7 @@
     </div>
     <div v-else-if="bar === 'deleted'" :class="BAR" class="bg-red-950/40 text-red-200">
       <span>Soubor byl smazán.</span>
-      <span class="text-red-300/70">Ctrl+S ho znovu vytvoří.</span>
+      <span v-if="open.dirty" class="text-red-300/70">Ctrl+S ho znovu vytvoří.</span>
     </div>
     <div v-if="editorWanted && open.readOnly" :class="BAR" class="bg-gray-900 text-gray-400">
       Soubor není v UTF-8 — jen pro čtení.
@@ -224,25 +224,29 @@ function showContent(a, o) {
   ed.updateOptions({ readOnly: !!o.readOnly })
 }
 
-// HEAD on the left; on the right the working model, or an empty one for a deleted file.
+// HEAD on the left. On the right the working model, i.e. what Ctrl+S writes; only a
+// deleted file without unsaved edits (nothing to recreate) gets an empty read-only model.
+// This is decided when the diff is (re)built, not on every dirty change, so undoing back
+// to the saved text doesn't swap the model under the cursor (save() refuses it then).
 function showDiff(a, o) {
   if (codeEditor?.getModel() === a.model) {
     viewStates.set(a.model, codeEditor.saveViewState())
     codeEditor.setModel(null)
   }
   const ed = ensureDiffEditor()
+  const showEmpty = !!o.deleted && !o.dirty
   const headStale = !a.head || a.headSrc !== o.head
-  if (headStale || ed.getModel()?.modified !== (o.deleted ? a.empty : a.model)) {
+  if (headStale || ed.getModel()?.modified !== (showEmpty ? a.empty : a.model)) {
     ed.setModel(null)
     if (headStale) {
       a.head?.dispose()
       a.head = createModel(o.head?.content ?? '', o.path, modelUri('agent-head', a.agentId, o.path))
       a.headSrc = o.head
     }
-    if (o.deleted && !a.empty) a.empty = createModel('', o.path, modelUri('agent-empty', a.agentId, o.path))
-    ed.setModel({ original: a.head, modified: o.deleted ? a.empty : a.model })
+    if (showEmpty && !a.empty) a.empty = createModel('', o.path, modelUri('agent-empty', a.agentId, o.path))
+    ed.setModel({ original: a.head, modified: showEmpty ? a.empty : a.model })
   }
-  ed.updateOptions({ readOnly: !!(o.deleted || o.readOnly) })
+  ed.updateOptions({ readOnly: showEmpty || !!o.readOnly })
 }
 
 function ensureCodeEditor() {
@@ -314,6 +318,7 @@ async function save({ force = false } = {}) {
   if (!a) return
   const o = a.open
   if (o.readOnly || o.isBinary || o.tooLarge) return
+  if (o.deleted && !o.dirty) return   // no edits to keep: don't turn a deletion into an empty file
   error.value = ''
   const version = a.model.getAlternativeVersionId()
   try {

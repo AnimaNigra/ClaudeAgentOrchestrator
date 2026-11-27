@@ -328,6 +328,73 @@ describe('MonacoPane', () => {
     expect(wrapper.text()).toContain('Soubor byl smazán.')
   })
 
+  it('Ctrl+S u nedotčeného smazaného souboru nic nezapíše', async () => {
+    filesApi.getHead.mockResolvedValue(content({ content: 'byl tu', mtime: 0 }))
+    const s = await openStore([{ path: PATH, status: 'D', oldPath: null }])
+    await mountPane()
+
+    await ctrlS(fake.diffEditors[0].modified)
+    expect(filesApi.saveContent).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Ctrl+S ho znovu vytvoří.')
+
+    await button('Obsah').trigger('click')
+    await flushPromises()
+    await ctrlS()
+    expect(filesApi.saveContent).not.toHaveBeenCalled()
+
+    // vlastní obsah soubor znovu vytvoří
+    model().type('novy obsah')
+    await nextTick()
+    expect(wrapper.text()).toContain('Ctrl+S ho znovu vytvoří.')
+    filesApi.saveContent.mockResolvedValue({ mtime: 20 })
+    await ctrlS()
+    await flushPromises()
+    expect(filesApi.saveContent).toHaveBeenCalledWith('a1', expect.objectContaining({ content: 'novy obsah' }))
+    expect(s.byAgent.a1.open.deleted).toBe(false)
+  })
+
+  it('smazání neupraveného souboru v Diffu ukáže prázdnou stranu a Ctrl+S nic nezapíše', async () => {
+    await openStore([{ path: PATH, status: 'M', oldPath: null }])
+    await mountPane()
+    await button('Diff').trigger('click')
+    await flushPromises()
+    const diff = fake.diffEditors[0]
+
+    hubHandlers.FileDeleted(FULL)
+    await flushPromises()
+    expect(diff.model.modified.uri.scheme).toBe('agent-empty')
+    expect(diff.options.readOnly).toBe(true)
+    await ctrlS(diff.modified)
+    expect(filesApi.saveContent).not.toHaveBeenCalled()
+    expect(fake.errors).toEqual([])
+  })
+
+  it('smazání upraveného souboru v Diffu nechá vpravo moje úpravy a Ctrl+S uloží právě je', async () => {
+    const s = await openStore([{ path: PATH, status: 'M', oldPath: null }])
+    await mountPane()
+    await button('Diff').trigger('click')
+    await flushPromises()
+    const diff = fake.diffEditors[0]
+    model().type('moje upravy')
+
+    hubHandlers.FileDeleted(FULL)
+    await flushPromises()
+    expect(s.byAgent.a1.open.deleted).toBe(true)
+    expect(wrapper.text()).toContain('Soubor byl smazán.')
+    expect(wrapper.text()).toContain('Ctrl+S ho znovu vytvoří.')
+    expect(diff.model.modified).toBe(model())
+    expect(diff.options.readOnly).toBe(false)
+
+    filesApi.saveContent.mockResolvedValue({ mtime: 20 })
+    const visible = diff.model.modified.getValue()
+    await ctrlS(diff.modified)
+    await flushPromises()
+    expect(filesApi.saveContent).toHaveBeenCalledTimes(1)
+    expect(filesApi.saveContent.mock.calls[0][1].content).toBe(visible)
+    expect(visible).toBe('moje upravy')
+    expect(fake.errors).toEqual([])
+  })
+
   it('přepnutí souboru v režimu Diff odpojí modely dřív, než je store zruší', async () => {
     const s = await openStore([{ path: PATH, status: 'M', oldPath: null }])
     await mountPane()
