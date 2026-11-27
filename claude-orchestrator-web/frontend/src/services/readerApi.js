@@ -1,4 +1,4 @@
-async function parseError(res) {
+export async function parseError(res) {
   try {
     const body = await res.json()
     if (body?.error) return new Error(body.error)
