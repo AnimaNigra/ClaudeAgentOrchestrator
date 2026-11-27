@@ -247,6 +247,8 @@ public class AgentManager : IAsyncDisposable
     public static IReadOnlyList<Agent> InCreationOrder(IEnumerable<Agent> agents)
         => agents.OrderBy(a => a.CreatedAt).ToList();
     public Agent? GetAgent(string agentId) => _agents.GetValueOrDefault(agentId);
+
+    internal void AddAgentForTests(Agent agent) => _agents[agent.Id] = agent;
     public async ValueTask DisposeAsync()
     {
         foreach (var session in _sessions.Values)

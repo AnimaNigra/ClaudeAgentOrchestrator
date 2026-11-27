@@ -46,6 +46,8 @@ builder.Services.AddSingleton<PriorityService>();
 builder.Services.AddSingleton<GitReviewService>();
 builder.Services.AddSingleton<WorktreeService>();
 builder.Services.AddSingleton<FileWatcherService>();
+builder.Services.AddSingleton<GitFilesService>();
+builder.Services.AddSingleton<AgentFilesService>();
 
 builder.Services.AddSingleton<AgentManager>(sp =>
 {
