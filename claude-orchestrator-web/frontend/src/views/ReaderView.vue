@@ -110,6 +110,9 @@ onMounted(async () => {
   }
   connection = new signalR.HubConnectionBuilder().withUrl('/hubs/reader').withAutomaticReconnect().build()
   connection.on('FileChanged', (path, mtime) => store.handleFileChanged(path, mtime))
+  // Broadcast to every /hubs/reader client (the files panel needs it); a handler keeps
+  // SignalR from warning "No client method with the name 'filedeleted'" on each deletion.
+  connection.on('FileDeleted', () => {})
   connection.on('WatchFailed', (path) => console.warn('watch failed', path))
   try { await connection.start() } catch {}
 

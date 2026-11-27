@@ -149,6 +149,9 @@ onMounted(async () => {
     .withAutomaticReconnect()
     .build()
   connection.on('FileChanged', (path) => onFileChanged(path))
+  // Broadcast to every /hubs/reader client (the files panel needs it); a handler keeps
+  // SignalR from warning "No client method with the name 'filedeleted'" on each deletion.
+  connection.on('FileDeleted', () => {})
   try { await connection.start() } catch { /* live updates degrade to manual refresh */ }
   await load()
 })
