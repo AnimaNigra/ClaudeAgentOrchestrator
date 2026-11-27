@@ -37,6 +37,33 @@ export function withDeleted(entries, dir, files) {
     (a.isDir === b.isDir ? 0 : a.isDir ? -1 : 1) || cmpName(a.name, b.name))
 }
 
+// Folder names the backend never lists (mirrors AgentFilesService.HiddenNames).
+const HIDDEN_NAMES = new Set(['.git', 'node_modules', 'bin', 'obj', '.vs'])
+
+// Shown folders (`shown`: Set of dirs, '' = root) whose cached listing lacks the entry
+// on the way to a changed, non-deleted path: a file or folder created since it was listed.
+// Truncated listings are skipped (the entry may just be past the cap).
+export function staleDirs(files, dirs, shown) {
+  const stale = new Set()
+  const listed = new Map()   // dir → Set of entry paths, built on demand
+  const has = (dir, path) => {
+    if (!listed.has(dir)) listed.set(dir, new Set(dirs[dir].entries.map(e => e.path)))
+    return listed.get(dir).has(path)
+  }
+  for (const f of files ?? []) {
+    if (f.status === 'D') continue
+    const parts = f.path.split('/')
+    for (let i = 0; i < parts.length; i++) {
+      if (HIDDEN_NAMES.has(parts[i].toLowerCase())) break
+      const dir = parts.slice(0, i).join('/')
+      const d = dirs[dir]
+      if (stale.has(dir) || !shown.has(dir) || !d || d.entries.length < d.total) continue
+      if (!has(dir, parts.slice(0, i + 1).join('/'))) stale.add(dir)
+    }
+  }
+  return [...stale]
+}
+
 export function languageOverride(path) {
   const lower = path.toLowerCase()
   if (lower.endsWith('.vue')) return 'html'

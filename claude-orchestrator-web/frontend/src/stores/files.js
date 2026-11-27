@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, markRaw, onScopeDispose } from 'vue'
 import * as signalR from '@microsoft/signalr'
 import { filesApi } from '../services/filesApi.js'
-import { ancestorsOf } from '../services/fileTree.js'
+import { ancestorsOf, staleDirs } from '../services/fileTree.js'
 import * as readerApi from '../services/readerApi.js'
 
 const STATUS_DEBOUNCE_MS = 1000
@@ -17,6 +17,9 @@ const isDeletedDir = (files, dir) =>
 
 // Expanded and not hidden under a collapsed parent.
 const isVisible = (expanded, dir) => ancestorsOf(dir).slice(0, -1).every(a => expanded.includes(a))
+
+// The root plus every visible expanded folder: the listings the tree shows.
+const shownDirs = s => ['', ...s.expanded.filter(d => isVisible(s.expanded, d))]
 
 // `file` is the disk version, or the HEAD version for a file that is gone from disk.
 function newOpen(path, file, { deleted, head, statusEntry }) {
@@ -89,7 +92,7 @@ export const useFilesStore = defineStore('files', () => {
       s.info = info
       const path = ancestorsOf(info.cwdPath)
       s.expanded = [...new Set([...s.expanded, ...path])]
-      await Promise.all([refreshStatus(agentId), ...['', ...path].map(d => loadDir(agentId, s, d))])
+      await Promise.all([loadStatus(agentId), ...['', ...path].map(d => loadDir(agentId, s, d))])
     } catch (e) {
       if (alive(agentId, s)) s.error = e.message
     } finally {
@@ -121,7 +124,10 @@ export const useFilesStore = defineStore('files', () => {
     await loadDir(agentId, s, dir)
   }
 
-  async function refreshStatus(agentId) {
+  // Reloads the git status. With `relist`, also re-lists the shown folders whose listing
+  // lacks a changed path, so files and folders the agent creates show up (only these;
+  // listings are not otherwise refreshed until ↻).
+  async function loadStatus(agentId, { relist = false } = {}) {
     const s = byAgent[agentId]
     if (!s) return
     const isLatest = begin(`status:${agentId}`)
@@ -130,18 +136,21 @@ export const useFilesStore = defineStore('files', () => {
       if (!isLatest() || !alive(agentId, s)) return
       s.status = files
       if (s.open) s.open.statusEntry = files.find(f => f.path === s.open.path) ?? null
+      if (relist)
+        await Promise.all(staleDirs(files, s.dirs, new Set(shownDirs(s))).map(d => loadDir(agentId, s, d)))
     } catch (e) {
       if (alive(agentId, s)) s.error = e.message
     }
   }
+
+  const refreshStatus = agentId => loadStatus(agentId, { relist: true })
 
   // The ↻ button: status plus every visible listing; retries a failed init.
   async function refreshTree(agentId) {
     const s = byAgent[agentId]
     if (!s?.info) return init(agentId)
     s.error = null
-    const dirs = ['', ...s.expanded.filter(d => isVisible(s.expanded, d))]
-    await Promise.all([refreshStatus(agentId), ...dirs.map(d => loadDir(agentId, s, d))])
+    await Promise.all([loadStatus(agentId), ...shownDirs(s).map(d => loadDir(agentId, s, d))])
   }
 
   // Coalesces a burst of files_changed into one reload at most 1 s after the

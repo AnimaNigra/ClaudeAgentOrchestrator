@@ -143,6 +143,89 @@ describe('files store — strom', () => {
     expect(filesApi.listDir.mock.calls.map(c => c[1]).sort()).toEqual(['', 'web', 'web/src'])
   })
 
+  // Výpisy podle stromu { složka: ['soubor', 'podslozka/'] }; `disk` se dá měnit za běhu testu.
+  function mockTree(disk) {
+    filesApi.listDir.mockImplementation(async (_, dir) => {
+      const entries = (disk[dir] ?? []).map((p) => {
+        const isDir = p.endsWith('/')
+        const path = isDir ? p.slice(0, -1) : p
+        return { name: path.split('/').pop(), path, isDir, ignored: false }
+      })
+      return { entries, total: entries.length }
+    })
+  }
+  const listed = () => filesApi.listDir.mock.calls.map(c => c[1]).sort()
+  const pathsIn = (s, dir) => s.byAgent.a1.dirs[dir].entries.map(e => e.path)
+
+  it('refreshStatus znovu načte rozbalenou složku, ve které agent vytvořil soubor', async () => {
+    const disk = { '': ['web/'], web: ['web/src/'], 'web/src': ['web/src/a.js'] }
+    mockTree(disk)
+    const s = useFilesStore()
+    await s.init('a1')
+    filesApi.listDir.mockClear()
+
+    disk['web/src'] = ['web/src/a.js', 'web/src/new.js']
+    filesApi.getStatus.mockResolvedValue([{ path: 'web/src/new.js', status: 'U', oldPath: null }])
+    await s.refreshStatus('a1')
+    expect(listed()).toEqual(['web/src'])
+    expect(pathsIn(s, 'web/src')).toEqual(['web/src/a.js', 'web/src/new.js'])
+
+    // Už je ve výpisu: další obnovení stavu složku znovu nenačítá.
+    filesApi.listDir.mockClear()
+    await s.refreshStatus('a1')
+    expect(filesApi.listDir).not.toHaveBeenCalled()
+  })
+
+  it('soubor v nové podsložce rozbalené složky přidá do výpisu tu podsložku', async () => {
+    const disk = { '': ['web/'], web: ['web/src/'], 'web/src': ['web/src/a.js'] }
+    mockTree(disk)
+    const s = useFilesStore()
+    await s.init('a1')
+    filesApi.listDir.mockClear()
+
+    disk['web/src'] = ['web/src/gen/', 'web/src/a.js']
+    filesApi.getStatus.mockResolvedValue([{ path: 'web/src/gen/out/b.js', status: 'U', oldPath: null }])
+    await s.refreshStatus('a1')
+    expect(listed()).toEqual(['web/src'])
+    expect(s.byAgent.a1.dirs['web/src'].entries[0]).toEqual(
+      { name: 'gen', path: 'web/src/gen', isDir: true, ignored: false })
+  })
+
+  it('refreshStatus nenačítá sbalené, skryté ani nezměněné složky', async () => {
+    const disk = { '': ['lib/', 'web/'], web: ['web/src/'], 'web/src': ['web/src/a.js'], lib: [] }
+    mockTree(disk)
+    const s = useFilesStore()
+    await s.init('a1')
+    await s.toggleDir('a1', 'lib')
+    await s.toggleDir('a1', 'lib')          // lib má výpis v cache, ale je sbalená
+    await s.toggleDir('a1', 'web')          // web/src zůstává rozbalená pod sbalenou web
+    filesApi.listDir.mockClear()
+
+    filesApi.getStatus.mockResolvedValue([
+      { path: 'web/src/a.js', status: 'M', oldPath: null },        // ve výpisu je
+      { path: 'web/src/gone.js', status: 'D', oldPath: null },     // smazané doplní withDeleted
+      { path: 'web/src/b.js', status: 'U', oldPath: null },        // web/src není vidět
+      { path: 'lib/new.js', status: 'U', oldPath: null },          // lib je sbalená
+      { path: 'bin/tool.sh', status: 'M', oldPath: null },         // bin backend nevypisuje
+    ])
+    await s.refreshStatus('a1')
+    expect(filesApi.listDir).not.toHaveBeenCalled()
+  })
+
+  it('refreshTree načte každou složku jen jednou, i když v ní přibyl soubor', async () => {
+    const disk = { '': ['web/'], web: ['web/src/'], 'web/src': ['web/src/a.js'] }
+    mockTree(disk)
+    const s = useFilesStore()
+    await s.init('a1')
+    filesApi.listDir.mockClear()
+
+    disk['web/src'] = ['web/src/a.js', 'web/src/new.js']
+    filesApi.getStatus.mockResolvedValue([{ path: 'web/src/new.js', status: 'U', oldPath: null }])
+    await s.refreshTree('a1')
+    expect(listed()).toEqual(['', 'web', 'web/src'])
+    expect(pathsIn(s, 'web/src')).toContain('web/src/new.js')
+  })
+
   it('files_changed se sloučí do jednoho načtení stavu', async () => {
     vi.useFakeTimers()
     const s = useFilesStore()

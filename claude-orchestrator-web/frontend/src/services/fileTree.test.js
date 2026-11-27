@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { statusIndex, withDeleted, ancestorsOf, languageOverride, canDiff } from './fileTree.js'
+import { statusIndex, withDeleted, ancestorsOf, languageOverride, canDiff, staleDirs } from './fileTree.js'
 
 describe('fileTree', () => {
   it('statusIndex - tečka na všech předcích', () => {
@@ -31,6 +31,36 @@ describe('fileTree', () => {
     const real = [{ name: 'old', path: 'old', isDir: true, ignored: false }]
     const r = withDeleted(real, '', [{ path: 'old/y.cs', status: 'D' }, { path: 'old/z.cs', status: 'D' }])
     expect(r).toHaveLength(1)
+  })
+
+  const listing = (...paths) => ({
+    entries: paths.map(p => ({ name: p.split('/').pop(), path: p, isDir: false, ignored: false })),
+    total: paths.length,
+  })
+
+  it('staleDirs - zobrazené složky, kterým ve výpisu chybí cesta ke změně', () => {
+    const dirs = { '': listing('src'), src: listing('src/a.cs'), 'src/gen': listing() }
+    const files = [
+      { path: 'src/a.cs', status: 'M' },
+      { path: 'src/gen/x.cs', status: 'U' },       // src/gen je rozbalená a soubor v ní chybí
+      { path: 'src/new/y.cs', status: 'A' },       // v src chybí podsložka new
+      { path: 'top.cs', status: 'R', oldPath: 'src/old.cs' },
+    ]
+    expect(staleDirs(files, dirs, new Set(['', 'src', 'src/gen'])).sort()).toEqual(['', 'src', 'src/gen'])
+    expect(staleDirs(files, dirs, new Set(['src']))).toEqual(['src'])
+  })
+
+  it('staleDirs - přeskočí smazané, skryté, nenačtené a zkrácené výpisy', () => {
+    const dirs = { '': listing('src'), src: { ...listing('src/a.cs'), total: 2001 } }
+    const files = [
+      { path: 'gone.cs', status: 'D' },
+      { path: 'Bin/tool.sh', status: 'M' },
+      { path: 'src/node_modules/p/i.js', status: 'M' },
+      { path: 'src/b.cs', status: 'U' },           // src má jen prvních 2000 položek
+      { path: 'lib/c.cs', status: 'U' },
+    ]
+    expect(staleDirs(files, dirs, new Set(['src', 'lib']))).toEqual([])
+    expect(staleDirs(undefined, dirs, new Set(['']))).toEqual([])
   })
 
   it('ancestorsOf', () => {
