@@ -8,8 +8,9 @@
     <div class="flex items-center justify-between mb-1">
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="text-gray-600 cursor-grab select-none leading-none flex-shrink-0" title="Drag to reorder">⠿</span>
-        <span class="font-bold text-sm truncate">{{ agent.name }}</span>
-        <span v-if="agent.ollamaModel" class="text-[10px] text-white bg-purple-700 px-1.5 py-0.5 rounded flex-shrink-0 truncate max-w-[12rem]" title="Běží přes Ollamu">ollama · {{ agent.ollamaModel }}</span>
+        <!-- The name keeps its width (up to 60%); a long Ollama model badge truncates instead. -->
+        <span class="font-bold text-sm truncate" :class="{ 'flex-shrink-0 max-w-[60%]': agent.ollamaModel }">{{ agent.name }}</span>
+        <span v-if="agent.ollamaModel" class="text-[10px] text-white bg-purple-700 px-1.5 py-0.5 rounded min-w-0 truncate" :title="`Běží přes Ollamu: ${agent.ollamaModel}`">ollama · {{ agent.ollamaModel }}</span>
         <span v-else-if="agent.modelName" class="text-[10px] text-purple-300 bg-purple-400/10 px-1.5 py-0.5 rounded flex-shrink-0">{{ agent.modelName }}</span>
         <span v-if="agent.worktreeBranch" class="text-[10px] text-emerald-400 bg-emerald-400/10 px-1.5 py-0.5 rounded flex-shrink-0" title="Running in worktree">🌿 {{ agent.worktreeBranch }}</span>
       </div>
