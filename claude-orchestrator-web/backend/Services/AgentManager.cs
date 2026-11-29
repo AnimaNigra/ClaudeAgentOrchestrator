@@ -13,15 +13,31 @@ public class AgentManager : IAsyncDisposable
     public readonly string OrchestratorUrl;
     private readonly AgentHistoryService? _historyService;
     private readonly ConversationHistoryService? _conversationHistory;
+    private readonly OllamaService? _ollama;
 
     public AgentManager(int maxAgents = 10, string orchestratorUrl = "http://localhost:5050",
         AgentHistoryService? historyService = null,
-        ConversationHistoryService? conversationHistory = null)
+        ConversationHistoryService? conversationHistory = null,
+        OllamaService? ollama = null)
     {
         _maxAgents = maxAgents;
         OrchestratorUrl = orchestratorUrl;
         _historyService = historyService;
         _conversationHistory = conversationHistory;
+        _ollama = ollama;
+    }
+
+    /// <summary>
+    /// Where an Ollama agent connects and its model's context length. A model Ollama doesn't
+    /// list (or Ollama being down) still launches, just without the context settings;
+    /// claude then reports the problem in the agent's terminal.
+    /// </summary>
+    internal async Task<OllamaLaunch> BuildOllamaLaunchAsync(string model)
+    {
+        if (_ollama is null) return new OllamaLaunch(OllamaEnv.DefaultBaseUrl, null);
+        var models = await _ollama.GetCloudModelsAsync();
+        var contextLength = models.Models.FirstOrDefault(m => m.Name == model)?.ContextLength;
+        return new OllamaLaunch(_ollama.BaseUrl, contextLength);
     }
 
     /// <summary>Signals that files in the agent's working tree may have changed (panel refreshes git status).</summary>
@@ -178,6 +194,7 @@ public class AgentManager : IAsyncDisposable
         }
 
         var model = await ResolveOllamaModelAsync(ollamaModel, resumeSessionId);
+        var launch = model is null ? null : await BuildOllamaLaunchAsync(model); // HTTP, outside the lock
 
         await _lock.WaitAsync();
         try
@@ -188,7 +205,7 @@ public class AgentManager : IAsyncDisposable
                 WorktreePath = worktreePath, WorktreeBranch = worktreeBranch, OriginalCwd = originalCwd,
                 OllamaModel = model,
             };
-            var session = new PtySession(agent, EmitEventAsync, OrchestratorUrl, _conversationHistory);
+            var session = new PtySession(agent, EmitEventAsync, OrchestratorUrl, _conversationHistory, launch);
 
             // Wire up history persistence + cleanup on natural exit
             session.OnExited = () =>

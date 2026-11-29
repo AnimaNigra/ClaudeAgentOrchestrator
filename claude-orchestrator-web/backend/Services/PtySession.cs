@@ -75,16 +75,30 @@ public class PtySession : IAsyncDisposable
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> SettingsFileLocks = new();
 
     private readonly ConversationHistoryService? _conversationHistory;
+    private readonly OllamaLaunch? _ollama;
     private TerminalLogWriter? _terminalLog;
 
     public PtySession(Agent agent, Func<string, string, object, Task> emitEvent,
         string orchestratorUrl = "http://localhost:5050",
-        ConversationHistoryService? conversationHistory = null)
+        ConversationHistoryService? conversationHistory = null, OllamaLaunch? ollama = null)
     {
         _agent = agent;
         _emitEvent = emitEvent;
         _orchestratorUrl = orchestratorUrl;
         _conversationHistory = conversationHistory;
+        _ollama = ollama;
+    }
+
+    /// <summary>
+    /// Extra environment and claude arguments for an agent on an Ollama model; nothing for
+    /// a Claude agent (model null), so those start exactly as before.
+    /// </summary>
+    internal static (IReadOnlyDictionary<string, string> Env, string[] Args) OllamaLaunchFor(
+        string? model, OllamaLaunch? launch)
+    {
+        if (model is null) return (new Dictionary<string, string>(), []);
+        return (OllamaEnv.Build(model, launch?.BaseUrl ?? OllamaEnv.DefaultBaseUrl, launch?.ContextLength),
+                OllamaEnv.Args(model));
     }
 
     // ── Startup ───────────────────────────────────────────────────────────
@@ -100,6 +114,9 @@ public class PtySession : IAsyncDisposable
         // If resuming a previous session, append --resume <id>
         if (!string.IsNullOrEmpty(_agent.ResumeSessionId))
             claudeArgs = [..claudeArgs, "--resume", _agent.ResumeSessionId];
+
+        var (ollamaEnv, ollamaArgs) = OllamaLaunchFor(_agent.OllamaModel, _ollama);
+        claudeArgs = [..claudeArgs, ..ollamaArgs];
 
         var nodePath = FindNodeExe();
 
@@ -135,6 +152,11 @@ public class PtySession : IAsyncDisposable
         // drag-select text — breaking copy from the xterm.js terminal. Disable it so
         // selection/copy works; wheel scroll is unaffected. (Flag added in 2.1.195.)
         psi.EnvironmentVariables["CLAUDE_CODE_DISABLE_MOUSE_CLICKS"] = "1";
+
+        // Ollama-backed agent: provider routing lives only in this process's environment,
+        // never in the agent's .claude settings (the user's own claude sessions stay on Claude).
+        foreach (var (key, value) in ollamaEnv)
+            psi.EnvironmentVariables[key] = value;
 
         // Inject .claude/settings.json with hooks into the agent's working directory
         await InjectHooksAsync(_agent.Cwd ?? Directory.GetCurrentDirectory());

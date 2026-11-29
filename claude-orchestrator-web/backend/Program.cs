@@ -57,7 +57,8 @@ builder.Services.AddSingleton<AgentManager>(sp =>
     var historyService = sp.GetRequiredService<AgentHistoryService>();
     var conversationHistory = sp.GetRequiredService<ConversationHistoryService>();
     var manager = new AgentManager(maxAgents: 10, orchestratorUrl: $"http://localhost:{port}",
-        historyService: historyService, conversationHistory: conversationHistory);
+        historyService: historyService, conversationHistory: conversationHistory,
+        ollama: sp.GetRequiredService<OllamaService>());
     manager.AddEventListener(async (agentId, eventType, data) =>
     {
         // Don't include the full agent object in high-frequency PTY events —
