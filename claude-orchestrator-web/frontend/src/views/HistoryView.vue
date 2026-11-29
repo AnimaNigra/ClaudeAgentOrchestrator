@@ -2,7 +2,10 @@
   <div class="flex flex-col h-full overflow-hidden bg-gray-950">
     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-800 flex-shrink-0">
       <h2 class="text-sm font-semibold text-gray-200">Session History</h2>
-      <span class="text-xs text-gray-500">{{ records.length }} sessions in {{ groups.length }} groups</span>
+      <div class="flex items-center gap-3">
+        <SpawnModelHint />
+        <span class="text-xs text-gray-500">{{ records.length }} sessions in {{ groups.length }} groups</span>
+      </div>
     </div>
 
     <div v-if="loading" class="flex items-center justify-center h-full text-gray-500 text-sm">
@@ -93,6 +96,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAgentsStore } from '../stores/agents'
+import SpawnModelHint from '../components/SpawnModelHint.vue'
 
 const router = useRouter()
 const store = useAgentsStore()

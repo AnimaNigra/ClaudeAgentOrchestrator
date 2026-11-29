@@ -3,6 +3,7 @@
     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-800 flex-shrink-0">
       <h2 class="text-sm font-semibold text-gray-200">Git Worktrees</h2>
       <div class="flex items-center gap-3">
+        <SpawnModelHint />
         <input
           v-model="cwdInput"
           placeholder="Repository path to scan..."
@@ -111,6 +112,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAgentsStore } from '../stores/agents'
 import PromptDialog from '../components/PromptDialog.vue'
+import SpawnModelHint from '../components/SpawnModelHint.vue'
 
 const router = useRouter()
 const store = useAgentsStore()

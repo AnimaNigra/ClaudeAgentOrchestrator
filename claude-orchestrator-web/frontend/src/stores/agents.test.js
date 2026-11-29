@@ -298,6 +298,14 @@ describe('agents store — Ollama model', () => {
     expect(localStorage.getItem('spawnModel')).toBeNull()
   })
 
+  it('checks the remembered model when the app connects, whatever view is open', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel('old:cloud')
+    await s.connect()
+    expect(fetchMock).toHaveBeenCalledWith('/api/ollama/models')
+    expect(s.spawnModel).toBe('')
+  })
+
   it('falls back to Claude when Ollama is unreachable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     const s = useAgentsStore()

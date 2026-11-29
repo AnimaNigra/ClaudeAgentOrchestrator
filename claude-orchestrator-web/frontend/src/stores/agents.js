@@ -186,6 +186,9 @@ export const useAgentsStore = defineStore('agents', () => {
 
     await connection.start()
     connected.value = true
+    // App-level check of the remembered model: agents can be started from Worktrees
+    // and History too, where the command bar's picker never mounts.
+    await loadOllamaModels()
   }
 
   // ── Model for new agents ─────────────────────────────
