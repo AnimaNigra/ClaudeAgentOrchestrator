@@ -9,7 +9,8 @@
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="text-gray-600 cursor-grab select-none leading-none flex-shrink-0" title="Drag to reorder">⠿</span>
         <span class="font-bold text-sm truncate">{{ agent.name }}</span>
-        <span v-if="agent.modelName" class="text-[10px] text-purple-300 bg-purple-400/10 px-1.5 py-0.5 rounded flex-shrink-0">{{ agent.modelName }}</span>
+        <span v-if="agent.ollamaModel" class="text-[10px] text-white bg-purple-700 px-1.5 py-0.5 rounded flex-shrink-0 truncate max-w-[12rem]" title="Běží přes Ollamu">ollama · {{ agent.ollamaModel }}</span>
+        <span v-else-if="agent.modelName" class="text-[10px] text-purple-300 bg-purple-400/10 px-1.5 py-0.5 rounded flex-shrink-0">{{ agent.modelName }}</span>
         <span v-if="agent.worktreeBranch" class="text-[10px] text-emerald-400 bg-emerald-400/10 px-1.5 py-0.5 rounded flex-shrink-0" title="Running in worktree">🌿 {{ agent.worktreeBranch }}</span>
       </div>
       <span v-if="agent.status === 'Running'" class="spinner" title="Running"></span>
@@ -40,7 +41,8 @@
         </div>
         <span class="text-[11px] font-medium w-8 text-right" :class="contextColor">{{ agent.contextPct }}%</span>
       </div>
-      <div v-if="agent.rateLimitPct != null" class="flex items-center gap-2">
+      <!-- Cost and rate limit are Anthropic's numbers; meaningless for an Ollama agent. -->
+      <div v-if="agent.rateLimitPct != null && !agent.ollamaModel" class="flex items-center gap-2">
         <span class="text-[11px] text-gray-400 w-7 flex-shrink-0">rate</span>
         <div class="flex-1 bg-gray-700/60 rounded-full h-[6px]">
           <div class="h-[6px] rounded-full transition-all" :class="rateBarColor" :style="{ width: Math.min(agent.rateLimitPct, 100) + '%' }"></div>
@@ -53,7 +55,7 @@
     <!-- Row 5: Cost + actions -->
     <div class="flex items-center justify-between mt-2">
       <div class="flex items-center gap-2">
-        <span v-if="agent.estimatedCost" class="text-[11px] text-gray-400 bg-gray-700/40 px-1.5 py-0.5 rounded">${{ agent.estimatedCost.toFixed(2) }}</span>
+        <span v-if="agent.estimatedCost && !agent.ollamaModel" class="text-[11px] text-gray-400 bg-gray-700/40 px-1.5 py-0.5 rounded">${{ agent.estimatedCost.toFixed(2) }}</span>
       </div>
       <div class="flex items-center gap-2">
         <button

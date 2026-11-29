@@ -41,3 +41,31 @@ describe('AgentCard — ztlumení agenta', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 })
+
+describe('AgentCard — Ollama', () => {
+  const usage = { id: 'a1', name: 'one', status: 'Idle', modelName: 'Sonnet', estimatedCost: 1.23, rateLimitPct: 40, contextPct: 10 }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+  })
+
+  it('agent na Ollamě ukáže model z Ollamy místo Claude a bez ceny a limitu', () => {
+    const text = mountCard({ ...usage, ollamaModel: 'glm-5.3-flash:cloud' }).text()
+
+    expect(text).toContain('ollama · glm-5.3-flash:cloud')
+    expect(text).toContain('ctx')
+    expect(text).not.toContain('Sonnet')
+    expect(text).not.toContain('$1.23')
+    expect(text).not.toContain('rate')
+  })
+
+  it('agent na Claude dál ukazuje model, cenu i limit', () => {
+    const text = mountCard(usage).text()
+
+    expect(text).toContain('Sonnet')
+    expect(text).toContain('$1.23')
+    expect(text).toContain('rate')
+    expect(text).not.toContain('ollama ·')
+  })
+})
