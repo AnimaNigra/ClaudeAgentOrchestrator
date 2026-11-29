@@ -221,3 +221,90 @@ describe('agents store — panel souborů', () => {
     expect(s.agents.a1).toBeUndefined()
   })
 })
+
+describe('agents store — Ollama model', () => {
+  const MODEL = 'glm-5.3-flash:cloud'
+  let fetchMock
+
+  // Answers the models list with `models`, everything else with an empty agent.
+  function stubFetch(models = [{ name: MODEL, contextLength: 1048576 }]) {
+    fetchMock = vi.fn(async (url) => url === '/api/ollama/models'
+      ? { ok: true, json: async () => ({ available: true, models }) }
+      : { ok: true, json: async () => ({ id: 'n1' }) })
+    vi.stubGlobal('fetch', fetchMock)
+  }
+  const bodyOf = (url) => JSON.parse(fetchMock.mock.calls.find(([u]) => u === url)[1].body)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    stubFetch()
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('remembers the chosen model', () => {
+    useAgentsStore().setSpawnModel(MODEL)
+    expect(localStorage.getItem('spawnModel')).toBe(MODEL)
+
+    setActivePinia(createPinia())
+    expect(useAgentsStore().spawnModel).toBe(MODEL)
+  })
+
+  it('sends the chosen model with a new agent', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel(MODEL)
+    await s.spawnAgent('x', 'C:\\p')
+    expect(bodyOf('/api/agents').ollamaModel).toBe(MODEL)
+  })
+
+  it('sends no model for a Claude agent', async () => {
+    await useAgentsStore().spawnAgent('x', 'C:\\p')
+    expect(bodyOf('/api/agents').ollamaModel).toBeNull()
+  })
+
+  it('sends no ollamaModel when resuming', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel(MODEL)
+    await s.spawnAgent('x', null, 's1')
+    expect(bodyOf('/api/agents').ollamaModel).toBeNull()
+  })
+
+  it('sends the chosen model with a new worktree', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel(MODEL)
+    await s.createWorktree('wt', 'C:\\p')
+    expect(bodyOf('/api/worktree').ollamaModel).toBe(MODEL)
+  })
+
+  it('loads the cloud models', async () => {
+    const s = useAgentsStore()
+    await s.loadOllamaModels()
+    expect(s.ollamaAvailable).toBe(true)
+    expect(s.ollamaModels.map(m => m.name)).toEqual([MODEL])
+  })
+
+  it('keeps the remembered model while Ollama still offers it', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel(MODEL)
+    await s.loadOllamaModels()
+    expect(s.spawnModel).toBe(MODEL)
+  })
+
+  it('falls back to Claude when the remembered model is gone', async () => {
+    const s = useAgentsStore()
+    s.setSpawnModel('old:cloud')
+    await s.loadOllamaModels()
+    expect(s.spawnModel).toBe('')
+    expect(localStorage.getItem('spawnModel')).toBeNull()
+  })
+
+  it('falls back to Claude when Ollama is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    const s = useAgentsStore()
+    s.setSpawnModel(MODEL)
+    await s.loadOllamaModels()
+    expect(s.ollamaAvailable).toBe(false)
+    expect(s.ollamaModels).toEqual([])
+    expect(s.spawnModel).toBe('')
+  })
+})

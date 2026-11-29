@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import * as signalR from '@microsoft/signalr'
 import { useSettingsStore } from './settings'
 import { useFilesStore } from './files'
+import { fetchOllamaModels } from '../services/ollamaApi.js'
 
 export const useAgentsStore = defineStore('agents', () => {
   const agents = ref({})        // id → agent object
@@ -187,12 +188,41 @@ export const useAgentsStore = defineStore('agents', () => {
     connected.value = true
   }
 
+  // ── Model for new agents ─────────────────────────────
+  // '' = Claude, otherwise an Ollama cloud model. Applies to every new agent (command
+  // bar, worktrees, "start fresh" in history); a resumed session keeps the model it
+  // started on, which the backend looks up.
+  const SPAWN_MODEL_KEY = 'spawnModel'
+  const spawnModel = ref(localStorage.getItem(SPAWN_MODEL_KEY) ?? '')
+  const ollamaModels = ref([])
+  const ollamaAvailable = ref(false)
+
+  function setSpawnModel(name) {
+    spawnModel.value = name || ''
+    if (spawnModel.value) localStorage.setItem(SPAWN_MODEL_KEY, spawnModel.value)
+    else localStorage.removeItem(SPAWN_MODEL_KEY)
+  }
+
+  async function loadOllamaModels() {
+    const { available, models } = await fetchOllamaModels()
+    ollamaAvailable.value = available
+    ollamaModels.value = models
+    // A remembered model Ollama no longer offers (or Ollama down) must not
+    // silently spawn agents that fail: fall back to Claude.
+    if (spawnModel.value && !models.some(m => m.name === spawnModel.value)) setSpawnModel('')
+  }
+
   // ── API calls ────────────────────────────────────────
   async function spawnAgent(name, cwd, resumeSessionId = null) {
     const res = await fetch('/api/agents', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, cwd: cwd || null, resumeSessionId: resumeSessionId || null }),
+      body: JSON.stringify({
+        name,
+        cwd: cwd || null,
+        resumeSessionId: resumeSessionId || null,
+        ollamaModel: resumeSessionId ? null : (spawnModel.value || null),
+      }),
     })
     if (!res.ok) {
       const err = await res.json()
@@ -229,7 +259,7 @@ export const useAgentsStore = defineStore('agents', () => {
     const res = await fetch('/api/worktree', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, cwd }),
+      body: JSON.stringify({ name, cwd, ollamaModel: spawnModel.value || null }),
     })
     if (!res.ok) {
       const err = await res.json()
@@ -261,5 +291,6 @@ export const useAgentsStore = defineStore('agents', () => {
     connect, spawnAgent, createWorktree, sendKeystroke, resizePty, killAgent,
     registerPtyHandler, unregisterPtyHandler, addAlwaysAllowed, reorderAgents,
     playDing, removeAgent,
+    spawnModel, ollamaModels, ollamaAvailable, setSpawnModel, loadOllamaModels,
   }
 })
