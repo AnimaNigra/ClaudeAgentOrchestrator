@@ -40,11 +40,15 @@ public class WorktreeController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateWorktreeRequest req)
     {
+        // Checked before the worktree exists, so a bad name never leaves an orphaned worktree.
+        if (!string.IsNullOrEmpty(req.OllamaModel) && !OllamaEnv.IsValidModelName(req.OllamaModel))
+            return BadRequest(new { error = $"Invalid Ollama model name: {req.OllamaModel}" });
         try
         {
             var (worktreePath, branch) = await _worktree.CreateAsync(req.Cwd, req.Name);
             var agent = await _manager.SpawnAgentAsync(req.Name, worktreePath,
-                worktreePath: worktreePath, worktreeBranch: branch, originalCwd: req.Cwd);
+                worktreePath: worktreePath, worktreeBranch: branch, originalCwd: req.Cwd,
+                ollamaModel: req.OllamaModel);
             return Ok(agent);
         }
         catch (InvalidOperationException ex)

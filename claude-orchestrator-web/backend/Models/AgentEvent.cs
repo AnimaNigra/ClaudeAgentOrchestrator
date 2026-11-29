@@ -2,7 +2,8 @@ namespace ClaudeOrchestrator.Models;
 
 public record AgentEvent(string AgentId, string EventType, object Data);
 
-public record SpawnRequest(string Name, string? Cwd = null, string? ResumeSessionId = null);
+/// <param name="OllamaModel">Ollama model to run on; null = Claude, or on a resume the model the session started on.</param>
+public record SpawnRequest(string Name, string? Cwd = null, string? ResumeSessionId = null, string? OllamaModel = null);
 
 public record KeystrokeRequest(string Data);
 
@@ -24,6 +25,6 @@ public record AssignTaskRequest(string AgentId);
 
 public record UpdateHistoryRequest(string? Notes = null);
 
-public record CreateWorktreeRequest(string Name, string Cwd);
+public record CreateWorktreeRequest(string Name, string Cwd, string? OllamaModel = null);
 
 public record OpenFolderRequest(string Path);

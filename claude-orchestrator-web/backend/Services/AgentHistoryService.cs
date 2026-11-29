@@ -45,6 +45,7 @@ public class AgentHistoryService
             WorktreePath = agent.WorktreePath,
             WorktreeBranch = agent.WorktreeBranch,
             OriginalCwd = agent.OriginalCwd,
+            OllamaModel = agent.OllamaModel,
         };
 
         await _lock.WaitAsync();
@@ -71,6 +72,20 @@ public class AgentHistoryService
                 records.RemoveAll(r => toRemove.Contains(r));
 
             await WriteAsync(records);
+        }
+        finally { _lock.Release(); }
+    }
+
+    /// <summary>The newest record of a session (several records can share one session id).</summary>
+    public async Task<AgentRecord?> FindBySessionIdAsync(string sessionId)
+    {
+        await _lock.WaitAsync();
+        try
+        {
+            return (await ReadAsync())
+                .Where(r => r.SessionId == sessionId)
+                .OrderByDescending(r => r.CreatedAt)
+                .FirstOrDefault();
         }
         finally { _lock.Release(); }
     }

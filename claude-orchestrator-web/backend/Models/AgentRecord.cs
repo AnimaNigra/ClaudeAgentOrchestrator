@@ -13,4 +13,6 @@ public class AgentRecord
     public string? WorktreePath { get; set; }
     public string? WorktreeBranch { get; set; }
     public string? OriginalCwd { get; set; }
+    /// <summary>Ollama model the session ran on; null = Claude. A resume runs on the same one.</summary>
+    public string? OllamaModel { get; set; }
 }

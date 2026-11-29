@@ -26,6 +26,9 @@ public class Agent
     public string? WorktreeBranch { get; set; }
     public string? OriginalCwd { get; set; }
 
+    /// <summary>Ollama model the agent runs on; null = Claude.</summary>
+    public string? OllamaModel { get; set; }
+
     // Usage tracking (populated via Statusline JSON API hook)
     public int? ContextPct { get; set; }
     public double? EstimatedCost { get; set; }

@@ -143,8 +143,26 @@ public class AgentManager : IAsyncDisposable
             tcs.TrySetResult((approved, reason));
     }
 
+    /// <summary>
+    /// The Ollama model an agent runs on (null = Claude): an explicit choice wins; a resumed
+    /// session otherwise runs on the model it started on. Throws for names that could break
+    /// the PTY command line.
+    /// </summary>
+    internal async Task<string?> ResolveOllamaModelAsync(string? requested, string? resumeSessionId)
+    {
+        if (!string.IsNullOrEmpty(requested))
+        {
+            if (!OllamaEnv.IsValidModelName(requested))
+                throw new InvalidOperationException($"Invalid Ollama model name: {requested}");
+            return requested;
+        }
+        if (string.IsNullOrEmpty(resumeSessionId) || _historyService is null) return null;
+        return (await _historyService.FindBySessionIdAsync(resumeSessionId))?.OllamaModel;
+    }
+
     public async Task<Agent> SpawnAgentAsync(string name, string? cwd = null, string? resumeSessionId = null,
-        string? worktreePath = null, string? worktreeBranch = null, string? originalCwd = null)
+        string? worktreePath = null, string? worktreeBranch = null, string? originalCwd = null,
+        string? ollamaModel = null)
     {
         // Validate the working directory before doing anything: a path that points
         // to a file (or doesn't exist) would let the agent card appear but the PTY
@@ -159,6 +177,8 @@ public class AgentManager : IAsyncDisposable
             cwd = dir;
         }
 
+        var model = await ResolveOllamaModelAsync(ollamaModel, resumeSessionId);
+
         await _lock.WaitAsync();
         try
         {
@@ -166,6 +186,7 @@ public class AgentManager : IAsyncDisposable
             {
                 Name = name, Cwd = cwd, ResumeSessionId = resumeSessionId,
                 WorktreePath = worktreePath, WorktreeBranch = worktreeBranch, OriginalCwd = originalCwd,
+                OllamaModel = model,
             };
             var session = new PtySession(agent, EmitEventAsync, OrchestratorUrl, _conversationHistory);
 
