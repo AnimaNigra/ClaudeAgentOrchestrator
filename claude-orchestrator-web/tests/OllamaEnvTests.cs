@@ -108,6 +108,8 @@ public class OllamaEnvTests
     [InlineData("x\"y")]
     [InlineData("x&y")]
     [InlineData("-model")]
+    [InlineData("x:cloud\n")]
+    [InlineData("x:cloud\r")]
     public void IsValidModelName_NeplatneJmeno_False(string? model)
     {
         Assert.False(OllamaEnv.IsValidModelName(model));

@@ -21,7 +21,8 @@ public static partial class OllamaEnv
     private const long AutoCompactMin = 100_000;
     private const int MaxModelNameLength = 200;
 
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")]
+    // \z, not $: in .NET `$` also matches before a trailing newline.
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._:/-]*\z")]
     private static partial Regex ModelNameRegex();
 
     public static IReadOnlyDictionary<string, string> Build(string model, string baseUrl, long? contextLength)
