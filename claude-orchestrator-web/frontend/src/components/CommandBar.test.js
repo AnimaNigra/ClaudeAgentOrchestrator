@@ -68,3 +68,60 @@ describe('CommandBar kill guard', () => {
     expect(deletes()).toHaveLength(1)
   })
 })
+
+describe('CommandBar model picker', () => {
+  const MODEL = 'glm-5.3-flash:cloud'
+  const picker = () => wrapper.find('select[aria-label="Model nového agenta"]')
+  const optionTexts = () => picker().findAll('option').map(o => o.text())
+  const spawnBody = () => JSON.parse(fetchMock.mock.calls.find(([u, o]) => u === '/api/agents' && o?.method === 'POST')[1].body)
+
+  beforeEach(() => {
+    localStorage.clear()
+    fetchMock = vi.fn(async (url) => url === '/api/ollama/models'
+      ? { ok: true, json: async () => ({ available: true, models: [{ name: MODEL, contextLength: 1048576 }] }) }
+      : { ok: true, json: async () => ({}) })
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  it('lists Claude and the Ollama cloud models', async () => {
+    setup({ unsaved: false })
+    await flushPromises()
+    expect(optionTexts()).toEqual(['Claude', MODEL])
+  })
+
+  it('highlights the picker and spawns on the chosen model', async () => {
+    setup({ unsaved: false })
+    await flushPromises()
+    expect(picker().attributes('data-ollama')).toBeUndefined()
+
+    await picker().setValue(MODEL)
+    expect(picker().attributes('data-ollama')).toBe('true')
+
+    await typeCommand('create foo')
+    expect(spawnBody().ollamaModel).toBe(MODEL)
+  })
+
+  it('shows the remembered model once the models have loaded', async () => {
+    localStorage.setItem('spawnModel', MODEL)
+    setup({ unsaved: false })
+    await flushPromises()
+    expect(picker().element.value).toBe(MODEL)
+  })
+
+  it('falls back to Claude when Ollama is unreachable', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/api/ollama/models') throw new TypeError('Failed to fetch')
+      return { ok: true, json: async () => ({}) }
+    })
+    localStorage.setItem('spawnModel', MODEL)
+    setup({ unsaved: false })
+    await flushPromises()
+
+    expect(optionTexts()).toEqual(['Claude'])
+    expect(picker().attributes('data-ollama')).toBeUndefined()
+    expect(picker().attributes('title')).toBe('Ollama není dostupná — jen Claude')
+
+    await typeCommand('create foo')
+    expect(spawnBody().ollamaModel).toBeNull()
+  })
+})

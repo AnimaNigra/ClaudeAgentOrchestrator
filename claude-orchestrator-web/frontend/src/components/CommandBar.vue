@@ -1,5 +1,22 @@
 <template>
   <div class="flex items-center gap-2 px-3 py-2 bg-gray-900 border-t border-gray-700">
+    <!-- Model for new agents: Claude or an Ollama cloud model. Highlighted while not on
+         Claude so it can't be forgotten in that state. -->
+    <select
+      aria-label="Model nového agenta"
+      class="flex-shrink-0 max-w-[14rem] truncate text-xs rounded border px-1.5 py-0.5 outline-none transition-colors"
+      :class="store.spawnModel
+        ? 'bg-purple-700 border-purple-400 text-white'
+        : 'bg-gray-800 border-gray-600 text-gray-300 hover:border-gray-500'"
+      :data-ollama="store.spawnModel ? 'true' : undefined"
+      :title="store.ollamaAvailable ? 'Model, na kterém poběží nový agent' : 'Ollama není dostupná — jen Claude'"
+      :value="store.spawnModel"
+      @change="store.setSpawnModel($event.target.value)"
+      @focus="store.loadOllamaModels()"
+    >
+      <option value="">Claude</option>
+      <option v-for="m in store.ollamaModels" :key="m.name" :value="m.name">{{ m.name }}</option>
+    </select>
     <span class="text-blue-400 text-sm font-bold flex-shrink-0">❯</span>
     <input
       ref="inputEl"
@@ -30,7 +47,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAgentsStore } from '../stores/agents'
 import { useFilesStore } from '../stores/files'
 import PromptDialog from './PromptDialog.vue'
@@ -146,6 +163,7 @@ function historyDown() {
   else input.value = history.value[histIdx.value]
 }
 
+onMounted(() => store.loadOllamaModels())
 onUnmounted(() => clearTimeout(statusTimer))
 defineExpose({ focus: () => inputEl.value?.focus() })
 </script>
