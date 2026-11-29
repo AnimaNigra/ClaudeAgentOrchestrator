@@ -74,6 +74,12 @@
         >
           Resume Agent ↺
         </button>
+        <!-- Resume continues on the model the session ran on. -->
+        <span
+          v-if="agentRecord.ollamaModel"
+          class="self-center text-[10px] text-white bg-purple-700 px-1.5 py-0.5 rounded min-w-0 truncate"
+          :title="`Resume pokračuje přes Ollamu: ${agentRecord.ollamaModel}`"
+        >ollama · {{ agentRecord.ollamaModel }}</span>
       </template>
     </div>
   </div>

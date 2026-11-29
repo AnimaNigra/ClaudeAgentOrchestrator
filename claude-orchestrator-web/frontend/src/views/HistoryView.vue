@@ -3,7 +3,11 @@
     <div class="flex items-center justify-between px-4 py-3 border-b border-gray-800 flex-shrink-0">
       <h2 class="text-sm font-semibold text-gray-200">Session History</h2>
       <div class="flex items-center gap-3">
-        <SpawnModelHint />
+        <!-- Only "New" uses the picker; Resume keeps the model the session ran on. -->
+        <SpawnModelHint
+          prefix="New: "
+          title="Tlačítko New spustí agenta přes Ollamu (přepínač je u příkazové řádky na stránce Agents). Resume pokračuje na modelu, na kterém session běžela."
+        />
         <span class="text-xs text-gray-500">{{ records.length }} sessions in {{ groups.length }} groups</span>
       </div>
     </div>
@@ -57,7 +61,12 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span v-if="r.sessionId" class="text-xs text-green-400 bg-green-400/10 px-1.5 py-0.5 rounded flex-shrink-0">resumable</span>
                 <span v-else class="text-xs text-gray-600 italic flex-shrink-0">no session id</span>
-                <span class="text-xs text-gray-500">{{ formatDate(r.finishedAt) }}</span>
+                <span class="text-xs text-gray-500 flex-shrink-0">{{ formatDate(r.finishedAt) }}</span>
+                <span
+                  v-if="r.ollamaModel"
+                  class="text-[10px] text-white bg-purple-700 px-1.5 py-0.5 rounded min-w-0 truncate"
+                  :title="`Session běžela přes Ollamu; Resume pokračuje na stejném modelu: ${r.ollamaModel}`"
+                >ollama · {{ r.ollamaModel }}</span>
               </div>
               <div class="flex items-center gap-2 flex-shrink-0">
                 <button

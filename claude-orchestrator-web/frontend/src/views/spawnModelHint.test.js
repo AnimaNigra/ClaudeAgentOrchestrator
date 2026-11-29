@@ -38,4 +38,19 @@ describe('views that start new agents show the Ollama model', () => {
       expect(wrapper.text()).not.toContain('ollama ·')
     })
   }
+
+  // In History only "New" uses the picker; Resume keeps the session's own model.
+  it('HistoryView ties the picker model to the New button', async () => {
+    useAgentsStore().setSpawnModel(MODEL)
+    wrapper = mount(HistoryView)
+    await flushPromises()
+    expect(wrapper.text()).toContain(`New: ollama · ${MODEL}`)
+  })
+
+  it('WorktreesView keeps the plain label (every agent there is new)', async () => {
+    useAgentsStore().setSpawnModel(MODEL)
+    wrapper = mount(WorktreesView)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('New: ollama')
+  })
 })
