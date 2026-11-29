@@ -39,6 +39,8 @@ builder.Services.AddCors(options =>
               .AllowCredentials());
 });
 builder.Services.AddHttpClient("vite", c => c.BaseAddress = new Uri($"http://localhost:{vitePort}"));
+builder.Services.AddHttpClient(OllamaService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(3));
+builder.Services.AddSingleton<OllamaService>();
 builder.Services.AddSingleton<TaskService>();
 builder.Services.AddSingleton<AgentHistoryService>();
 builder.Services.AddSingleton<ConversationHistoryService>();
