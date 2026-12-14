@@ -2,16 +2,25 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 // Captures the hub callbacks so tests can drive the real event handler.
 const hubHandlers = {}
+// Client→server hub calls ([method, ...args]) and the connection state tests set.
+const hubInvocations = []
+const hub = { state: 'Connected', invoke: null }
 vi.mock('@microsoft/signalr', () => ({
+  HubConnectionState: { Connected: 'Connected', Reconnecting: 'Reconnecting', Disconnected: 'Disconnected' },
   HubConnectionBuilder: class {
     withUrl() { return this }
     withAutomaticReconnect() { return this }
     build() {
       return {
         on: (name, fn) => { hubHandlers[name] = fn },
-        onreconnected() {},
+        onreconnected(fn) { hubHandlers.reconnected = fn },
         onclose() {},
         start: async () => {},
+        get state() { return hub.state },
+        invoke: (...args) => {
+          hubInvocations.push(args)
+          return hub.invoke ? hub.invoke(...args) : Promise.resolve()
+        },
       }
     }
   },
@@ -219,6 +228,128 @@ describe('agents store — panel souborů', () => {
 
     expect(spy).toHaveBeenCalledWith('a1')
     expect(s.agents.a1).toBeUndefined()
+  })
+})
+
+describe('agents store — klávesy do terminálu', () => {
+  let fetchMock
+  const keystrokePosts = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/keystroke'))
+  const sentData = () => hubInvocations.map(([, , data]) => data)
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    hubInvocations.length = 0
+    hub.state = 'Connected'
+    hub.invoke = null
+    fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ available: false, models: [] }) }))
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  // Jeden WebSocket místo HTTP požadavku na klávesu: SignalR zpracovává volání
+  // jednoho klienta postupně, takže klávesy dojdou v pořadí, v jakém byly napsané.
+  it('po připojení jdou klávesy přes SignalR hub, ne jako HTTP POST', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    await s.sendKeystroke('a1', 'x')
+    expect(hubInvocations).toEqual([['SendKeystroke', 'a1', 'x']])
+    expect(keystrokePosts()).toHaveLength(0)
+  })
+
+  it('když se hub zrovna znovu připojuje, klávesy jdou přes HTTP POST', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    hub.state = 'Reconnecting'
+    await s.sendKeystroke('a1', 'x')
+    expect(hubInvocations).toHaveLength(0)
+    expect(keystrokePosts()).toHaveLength(1)
+    expect(JSON.parse(keystrokePosts()[0][1].body)).toEqual({ data: 'x' })
+  })
+
+  it('před připojením k hubu jdou klávesy přes HTTP POST', async () => {
+    await useAgentsStore().sendKeystroke('a1', 'x')
+    expect(keystrokePosts()).toHaveLength(1)
+  })
+
+  // Hub mohl klávesu přijmout a spojení spadlo až před odpovědí: poslat ji znovu
+  // přes HTTP by ji v terminálu zdvojilo.
+  it('chyba hubu se znovu neposílá přes HTTP a volající ji dostane', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    hub.invoke = () => Promise.reject(new Error('connection lost'))
+    await expect(s.sendKeystroke('a1', 'x')).rejects.toThrow('connection lost')
+    expect(keystrokePosts()).toHaveLength(0)
+  })
+
+  // SignalR server zavře spojení, když jedna zpráva přesáhne 32 KB. Nejhorší
+  // případ jsou řídicí znaky: JSON je escapuje jako \u0001, tj. 6 bajtů na znak.
+  it('velký paste se rozdělí pod limit zprávy SignalR a dorazí celý a v pořadí', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    const paste = '\x1b[200~' + '\x01'.repeat(30000) + 'konec\x1b[201~'
+    await s.sendKeystroke('a1', paste)
+    expect(hubInvocations.length).toBeGreaterThan(1)
+    for (const [method, agentId, data] of hubInvocations) {
+      expect(method).toBe('SendKeystroke')
+      expect(agentId).toBe('a1')
+      expect(JSON.stringify(data).length).toBeLessThan(30 * 1024)
+    }
+    expect(sentData().join('')).toBe(paste)
+  })
+
+  it('rozdělení nerozsekne emoji na dvě poloviny', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    // 🚀 je v JS dvojice surrogate znaků; zkouší se každá pozice kolem hranice části.
+    for (let pad = 0; pad < 8; pad++) {
+      hubInvocations.length = 0
+      const paste = 'a'.repeat(4090 + pad) + '🚀'.repeat(4) + 'b'.repeat(5000)
+      await s.sendKeystroke('a1', paste)
+      for (const data of sentData()) {
+        expect(data).not.toMatch(/[\uD800-\uDBFF]$/)
+        expect(data).not.toMatch(/^[\uDC00-\uDFFF]/)
+      }
+      expect(sentData().join('')).toBe(paste)
+    }
+  })
+
+  // Nasazený jen frontend: backend bez metody SendKeystroke odpoví touhle chybou
+  // (ověřeno proti ASP.NET Core 9) a spojení zůstane živé. Server nic nezapsal,
+  // takže HTTP je bezpečné; bez toho by psaní do terminálu tiše přestalo fungovat.
+  const OLD_BACKEND = "Failed to invoke 'SendKeystroke' due to an error on the server. HubException: Method does not exist."
+
+  it('starší backend bez metody SendKeystroke: klávesy dojdou přes HTTP a hub se dál nezkouší', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    hub.invoke = () => Promise.reject(new Error(OLD_BACKEND))
+    await s.sendKeystroke('a1', 'x')
+    await s.sendKeystroke('a1', 'y')
+    expect(hubInvocations).toHaveLength(1)
+    expect(keystrokePosts().map(([, init]) => JSON.parse(init.body).data)).toEqual(['x', 'y'])
+  })
+
+  it('po znovupřipojení (backend mohl být mezitím aktualizovaný) se hub zkusí znovu', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    hub.invoke = () => Promise.reject(new Error(OLD_BACKEND))
+    await s.sendKeystroke('a1', 'x')
+    hub.invoke = null
+    hubHandlers.reconnected()
+    await s.sendKeystroke('a1', 'y')
+    expect(hubInvocations.at(-1)).toEqual(['SendKeystroke', 'a1', 'y'])
+    expect(keystrokePosts()).toHaveLength(1)
+  })
+
+  it('klávesa napsaná během odesílání paste se nevklíní doprostřed', async () => {
+    const s = useAgentsStore()
+    await s.connect()
+    hub.invoke = () => new Promise(() => {})  // server ještě neodpověděl
+    const paste = 'p'.repeat(20000)
+    s.sendKeystroke('a1', paste)
+    s.sendKeystroke('a1', 'Z')
+    expect(sentData().at(-1)).toBe('Z')
+    expect(sentData().slice(0, -1).join('')).toBe(paste)
   })
 })
 

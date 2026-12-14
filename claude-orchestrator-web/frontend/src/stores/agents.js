@@ -15,6 +15,31 @@ export const useAgentsStore = defineStore('agents', () => {
 
   let connection = null
 
+  // The server closes a hub connection whose single message tops 32 KB. JSON
+  // escapes a control character as \u0001 (6 bytes), so 4096 UTF-16 units stay
+  // under the limit whatever a paste contains.
+  const HUB_KEYS_MAX = 4096
+
+  // A backend older than the hub's SendKeystroke (e.g. only the frontend was
+  // deployed) rejects the call with this, before anything is written, and keeps
+  // the connection up: keys then go over HTTP until the next reconnect.
+  const OLD_BACKEND_ERROR = /Method does not exist/
+  let hubKeystrokes = true
+
+  function splitForHub(data) {
+    if (data.length <= HUB_KEYS_MAX) return [data]
+    const parts = []
+    for (let i = 0; i < data.length;) {
+      let end = Math.min(i + HUB_KEYS_MAX, data.length)
+      // Never cut an emoji's surrogate pair: each half would reach the PTY as U+FFFD.
+      const last = data.charCodeAt(end - 1)
+      if (end < data.length && last >= 0xD800 && last <= 0xDBFF) end--
+      parts.push(data.slice(i, end))
+      i = end
+    }
+    return parts
+  }
+
   // Non-reactive PTY data callbacks (agentId → fn(base64chunk))
   const _ptyHandlers = {}
   // Persistent rolling buffer of base64 chunks per agent. Replayed on every
@@ -181,7 +206,10 @@ export const useAgentsStore = defineStore('agents', () => {
       }
     })
 
-    connection.onreconnected(() => { connected.value = true })
+    connection.onreconnected(() => {
+      connected.value = true
+      hubKeystrokes = true  // the backend may have been updated meanwhile
+    })
     connection.onclose(() => { connected.value = false })
 
     await connection.start()
@@ -234,7 +262,24 @@ export const useAgentsStore = defineStore('agents', () => {
     return res.json()
   }
 
+  // Keys go over the hub: SignalR handles one client's invocations one at a time, so
+  // they reach the PTY in typed order, and no HTTP request per key queues behind the
+  // browser's six-connections-per-host limit. The POST is the fallback while the hub
+  // is (re)connecting.
   async function sendKeystroke(agentId, data) {
+    if (hubKeystrokes && connection?.state === signalR.HubConnectionState.Connected) {
+      try {
+        // All parts are handed over before the first await, so a key typed while a
+        // paste is still in flight can't land in its middle.
+        await Promise.all(splitForHub(data).map(part => connection.invoke('SendKeystroke', agentId, part)))
+        return
+      } catch (e) {
+        // Other failures aren't retried over HTTP: the hub may already have
+        // written the keys, and they'd double.
+        if (!OLD_BACKEND_ERROR.test(e?.message ?? '')) throw e
+        hubKeystrokes = false
+      }
+    }
     await fetch(`/api/agents/${agentId}/keystroke`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

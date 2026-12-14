@@ -164,8 +164,8 @@ pty-proxy (Node.js)
 ### Data flow
 
 ```
-PTY output → base64 → "DATA:" line → C# → SignalR → atob() → terminal.write()
-Keystroke  → terminal.onData → POST /keystroke → C# → "INPUT:" line → PTY stdin
+PTY output → base64 → "DATA:" line → C# → SignalR → decodeBase64() → terminal.write()
+Keystroke  → terminal.onData → SignalR SendKeystroke (POST /keystroke while reconnecting) → C# → "INPUT:" line → PTY stdin
 Tool call  → PreToolUse hook → POST /hook/pre-tool → permission dialog → response
 ```
 
