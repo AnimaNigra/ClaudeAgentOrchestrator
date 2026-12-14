@@ -5,6 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ClaudeOrchestrator</RootNamespace>
     <SpaRoot>..\frontend\</SpaRoot>
+    <!-- Single-user desktop helper. Server GC (the Web SDK default) kept a 6+ GB high-water
+         mark committed long after the live heap was back to ~50 MB; Workstation GC hands
+         freed memory back to the OS. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
