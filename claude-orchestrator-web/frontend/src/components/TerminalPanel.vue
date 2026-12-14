@@ -147,6 +147,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import '@xterm/xterm/css/xterm.css'
 import { useAgentsStore } from '../stores/agents'
+import { decodeBase64 } from '../services/base64.js'
 
 const store = useAgentsStore()
 const { agentList, activeAgentId } = storeToRefs(store)
@@ -435,15 +436,6 @@ function mountTerminal(agentId, el) {
 
   terminal.open(el)
 
-  // GPU-accelerated rendering. Must load after open(). If WebGL is unavailable
-  // or its context is lost at runtime, dispose the addon so xterm falls back to
-  // the DOM renderer instead of rendering a blank terminal.
-  try {
-    const webgl = new WebglAddon()
-    webgl.onContextLoss(() => { try { webgl.dispose() } catch {} })
-    terminal.loadAddon(webgl)
-  } catch { /* WebGL unsupported — DOM renderer stays active */ }
-
   // Ctrl+C with selection → copy. Ctrl+V → suppress xterm's key handling;
   // the actual paste is handled by the 'paste' event listener below.
   terminal.attachCustomKeyEventHandler(e => {
@@ -490,8 +482,10 @@ function mountTerminal(agentId, el) {
   }, true /* capture phase */)
 
   // Send typed input to backend → PTY
+  // A drop of the hub connection rejects every key still in flight; there's no
+  // one to report it to here (the command bar shows the disconnect).
   terminal.onData(data => {
-    store.sendKeystroke(agentId, data)
+    store.sendKeystroke(agentId, data).catch(() => {})
   })
 
   // Cache the selection so the speak button works even after terminal output
@@ -517,8 +511,7 @@ function mountTerminal(agentId, el) {
   // survives view switches that unmount AgentsView.
   store.registerPtyHandler(agentId, chunk => {
     try {
-      const bytes = Uint8Array.from(atob(chunk), c => c.charCodeAt(0))
-      terminal.write(bytes)
+      terminal.write(decodeBase64(chunk))
     } catch { /* ignore malformed chunks */ }
   })
 
@@ -527,6 +520,54 @@ function mountTerminal(agentId, el) {
     refitAndScroll(agentId, { focus: true })
   }
 }
+
+// ── WebGL renderer ───────────────────────────────────────────────────────────
+// Only the visible terminal gets one. Chrome allows ~16 live WebGL contexts per
+// page and silently kills the oldest beyond that, so one per agent broke down at
+// ~16 agents; hidden terminals don't paint anyway (xterm pauses rendering while
+// the element isn't visible). The others use the DOM renderer, which xterm
+// restores by itself when the addon is disposed.
+let webgl = null  // { agentId, addon }
+
+function moveWebglTo(agentId) {
+  if (webgl?.agentId === agentId) return
+  releaseWebgl()
+  const t = terminals[agentId]
+  if (!t) return
+  try {
+    const addon = new WebglAddon()
+    // Context lost (GPU reset, driver update): fall back to the DOM renderer
+    // instead of a blank terminal. The next agent switch tries WebGL again.
+    addon.onContextLoss(() => { if (webgl?.addon === addon) releaseWebgl() })
+    t.terminal.loadAddon(addon)
+    webgl = { agentId, addon }
+  } catch { /* WebGL unsupported — DOM renderer stays active */ }
+}
+
+function releaseWebgl() {
+  if (!webgl) return
+  const { addon } = webgl
+  webgl = null
+  try { addon.dispose() } catch {}
+}
+
+// A terminal whose agent is gone: its v-for div unmounts, but the xterm instance
+// (10k lines of scrollback) would otherwise live in `terminals` until the whole
+// view unmounts.
+function disposeTerminal(agentId) {
+  const t = terminals[agentId]
+  if (!t) return
+  if (webgl?.agentId === agentId) releaseWebgl()
+  store.unregisterPtyHandler(agentId)
+  try { t.terminal.dispose() } catch {}
+  delete terminals[agentId]
+  delete lastSentDims[agentId]
+}
+
+watch(() => agentList.value.map(a => a.id), ids => {
+  const present = new Set(ids)
+  for (const id of Object.keys(terminals)) if (!present.has(id)) disposeTerminal(id)
+})
 
 // Fit the terminal after layout has actually painted (rAF), scroll to the
 // latest output, and re-fit once more on the next frame. The double-fit
@@ -538,6 +579,9 @@ function refitAndScroll(agentId, { focus = false } = {}) {
   requestAnimationFrame(() => {
     const t = terminals[agentId]
     if (!t) return
+    // Here rather than in the activeAgentId watcher: by this frame the v-show
+    // flip has painted, so the renderer starts on a visible, measurable element.
+    moveWebglTo(agentId)
     try { t.fitAddon.fit() } catch {}
     notifyResize(agentId, t.fitAddon)
     try { t.terminal.scrollToBottom() } catch {}
@@ -597,6 +641,7 @@ onUnmounted(() => {
   try { window.speechSynthesis.cancel() } catch {}
   // Drop our handler refs so the store stops calling into disposed terminals
   // while we're unmounted; the rolling buffer keeps history for the next mount.
+  releaseWebgl()
   Object.keys(terminals).forEach(id => store.unregisterPtyHandler(id))
   Object.values(terminals).forEach(({ terminal }) => terminal.dispose())
 })
