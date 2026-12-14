@@ -73,6 +73,9 @@ builder.Services.AddSingleton<AgentManager>(sp =>
 
 var app = builder.Build();
 
+// Before everything else: only the app's own pages may open the hubs (see HubOriginGuard).
+app.UseHubOriginGuard();
+
 // Clean up orphaned orchestrator hooks in all known CWDs from history
 _ = app.Services.GetRequiredService<AgentHistoryService>().CleanupOrphanedHooksAsync();
 
