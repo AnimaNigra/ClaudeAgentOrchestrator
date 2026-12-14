@@ -172,13 +172,32 @@ public class ConversationHistoryService
             // cause every turn to be skipped. Reset it so the new transcript renders from its
             // start. A resumed session keeps the same transcriptPath, so dedup stays intact.
             if (!string.Equals(state.TranscriptPath, transcriptPath, StringComparison.Ordinal))
+            {
                 state.LastMessageUuid = null;
+                state.TranscriptOffset = null;
+            }
 
-            string[] lines;
-            try { lines = await File.ReadAllLinesAsync(transcriptPath); }
+            // Transcripts grow to gigabytes (pasted images are stored inline), and this runs on
+            // every Stop: read only what was appended since the last one. Without a usable offset
+            // (state from an older build, or the file shrank because it was rewritten) scan from
+            // the start for the uuid high-water mark instead — streamed, never loaded whole.
+            RenderedTurns rendered;
+            try
+            {
+                await using var fs = new FileStream(transcriptPath, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete, bufferSize: 0,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var resume = state.TranscriptOffset is long offset && offset <= fs.Length;
+                var start = resume ? state.TranscriptOffset!.Value : 0;
+                fs.Seek(start, SeekOrigin.Begin);
+
+                var renderer = new TranscriptTurnRenderer(resume ? null : state.LastMessageUuid, Options);
+                var consumed = await TranscriptLineReader.ReadCompleteLinesAsync(fs, renderer.AddLine);
+                rendered = renderer.Result();
+                state.TranscriptOffset = start + consumed;
+            }
             catch { return; }   // transcript locked/unreadable → skip this turn
 
-            var rendered = HistoryFormat.RenderNewTurns(lines, state.LastMessageUuid, Options);
             state.LastMessageUuid = rendered.LastUuid;
             state.TranscriptPath = transcriptPath;
 
